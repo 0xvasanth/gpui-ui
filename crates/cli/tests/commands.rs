@@ -592,6 +592,7 @@ fn add_failed_fetch_writes_nothing() {
         registry_version: "local".into(),
         path: PathBuf::from("src/ui"),
         module: "crate::ui".into(),
+        pinned: false,
     };
     config.save(dir.path()).unwrap();
     let source = FailingSource {
@@ -826,6 +827,7 @@ fn local_config(path: &str) -> Config {
         registry_version: "local".into(),
         path: PathBuf::from(path),
         module: "crate::ui".into(),
+        pinned: false,
     }
 }
 
@@ -1753,4 +1755,89 @@ fn init_with_malformed_ui_toml_reports_parse_error() {
         Config::load(dir.path()).unwrap().path,
         PathBuf::from("src/ui")
     );
+}
+
+// ---- releases chosen on purpose (pinned) ----
+
+#[test]
+fn init_rerun_after_nearest_keeps_stored_release_when_a_closer_one_appears() {
+    let dir = project();
+    set_gpui(dir.path(), "0.9");
+    let nearest = Options {
+        nearest: true,
+        ..Options::default()
+    };
+    let source = ReleasesSource::new(&[("v-a", "0.3.0")]);
+    init_from(dir.path(), &source, &nearest).unwrap();
+    assert_eq!(Config::load(dir.path()).unwrap().registry_version, "v-a");
+    let config_before = read(dir.path(), "ui.toml");
+    assert!(config_before.contains("pinned = true"), "{config_before}");
+
+    source.set(&[("v-a", "0.3.0"), ("v-b", "0.5.0")]);
+    init_from(dir.path(), &source, &nearest).unwrap();
+    assert_eq!(read(dir.path(), "ui.toml"), config_before);
+}
+
+#[test]
+fn init_rerun_after_registry_version_keeps_stored_release() {
+    let dir = project();
+    let source = ReleasesSource::new(&[("v-old", "0.2.0"), ("v-new", "0.3.0")]);
+    init_from(
+        dir.path(),
+        &source,
+        &Options {
+            registry_version: Some("v-old"),
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let config_before = read(dir.path(), "ui.toml");
+    assert!(config_before.contains("pinned = true"), "{config_before}");
+
+    // A plain re-run keeps the pinned release, though v-new matches gpui.
+    let report = init_from(dir.path(), &source, &Options::default()).unwrap();
+    assert_eq!(read(dir.path(), "ui.toml"), config_before);
+    assert!(report.skipped.contains(&PathBuf::from("ui.toml")));
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("v-old") && report.warnings[0].contains("v-new"),
+        "{:?}",
+        report.warnings
+    );
+}
+
+#[test]
+fn init_rerun_with_pinned_release_gone_from_releases_errors() {
+    let dir = project();
+    let source = ReleasesSource::new(&[("v-old", "0.2.0"), ("v-new", "0.3.0")]);
+    init_from(
+        dir.path(),
+        &source,
+        &Options {
+            registry_version: Some("v-old"),
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let config_before = read(dir.path(), "ui.toml");
+
+    source.set(&[("v-new", "0.3.0")]);
+    let err = init_from(dir.path(), &source, &Options::default()).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("v-old")
+            && msg.contains("releases.json")
+            && msg.contains("--registry-version v-old")
+            && msg.contains("--registry-version v-new --force"),
+        "{msg}"
+    );
+    assert_eq!(read(dir.path(), "ui.toml"), config_before);
+}
+
+#[test]
+fn plain_init_does_not_pin() {
+    let dir = project();
+    let source = ReleasesSource::new(&[("v-a", "0.3.0")]);
+    init_from(dir.path(), &source, &Options::default()).unwrap();
+    assert!(!read(dir.path(), "ui.toml").contains("pinned"));
 }

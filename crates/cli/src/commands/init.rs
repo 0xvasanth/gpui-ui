@@ -75,63 +75,82 @@ pub fn run_with(
         None
     };
 
-    let tag = match registry_version {
+    let base = Config {
+        registry: registry.to_string(),
+        registry_version: String::new(),
+        path: path.clone(),
+        module: module.clone(),
+        pinned: false,
+    };
+    let (tag, pinned) = match registry_version {
         // An explicit tag wins; just make sure it exists.
         Some(explicit) => {
             source
                 .registry(explicit)
                 .with_context(|| format!("registry version `{explicit}` is not available"))?;
-            explicit.to_string()
+            (explicit.to_string(), true)
         }
         None => {
             let releases = source.releases()?;
-            let picked = pick_tag(&releases, &project.gpui, nearest, &mut warnings)?;
-            let mut config = Config {
-                registry: registry.to_string(),
-                registry_version: picked.clone(),
-                path: path.clone(),
-                module: module.clone(),
-            };
-            match &existing {
-                // Same settings apart from the release: a newer release came
-                // out since the last run. Keep the stored one while it still
-                // suits the project; switching is an explicit choice.
-                Some(current) if !force && current.registry_version != picked => {
-                    config.registry_version = current.registry_version.clone();
-                    if config != *current {
-                        picked
-                    } else if is_acceptable(&releases, &project.gpui, &current.registry_version) {
-                        warnings.push(format!(
-                            "a newer release {picked} is available; run `{}` to switch",
-                            switch_command(&config, &picked)
-                        ));
-                        current.registry_version.clone()
-                    } else {
-                        bail!(
-                            "{} uses registry release {}, which is no longer published or no longer matches your gpui dependency; the matching release is {picked}. Run `{}` to switch",
-                            config_file.display(),
-                            current.registry_version,
-                            switch_command(&config, &picked)
-                        );
+            // The stored config, when this run would otherwise only change
+            // its release: switching releases is an explicit choice.
+            let stored = existing
+                .as_ref()
+                .filter(|current| !force && same_settings(current, &base));
+            match stored {
+                Some(current) if current.pinned => keep_pinned(
+                    &releases,
+                    &project.gpui,
+                    current,
+                    &config_file,
+                    &mut warnings,
+                )?,
+                _ => {
+                    let (picked, pinned) =
+                        pick_tag(&releases, &project.gpui, nearest, &mut warnings)?;
+                    match stored {
+                        Some(current) if current.registry_version != picked => {
+                            if !is_acceptable(&releases, &project.gpui, &current.registry_version) {
+                                bail!(
+                                    "{} uses registry release {}, which is no longer published or no longer matches your gpui dependency; the matching release is {picked}. Run `{}` to switch",
+                                    config_file.display(),
+                                    current.registry_version,
+                                    switch_command(current, &picked)
+                                );
+                            }
+                            warnings.push(format!(
+                                "a newer release {picked} is available; run `{}` to switch",
+                                switch_command(current, &picked)
+                            ));
+                            (current.registry_version.clone(), false)
+                        }
+                        _ => (picked, pinned),
                     }
                 }
-                _ => picked,
             }
         }
     };
 
     let config = Config {
-        registry: registry.to_string(),
         registry_version: tag,
-        path: path.clone(),
-        module: module.clone(),
+        pinned,
+        ..base
     };
     let save_config = match &existing {
         Some(current) if *current == config => false,
-        Some(_) if !force => bail!(
-            "{} already exists with different settings; re-run `{TOOL_NAME} init` with the same flags, edit it by hand, or pass --force to overwrite it",
-            config_file.display()
-        ),
+        // Anything but `pinned` differs. (When only `pinned` differs, e.g.
+        // in a config from before it existed, it is rewritten below to
+        // record how the release was chosen.)
+        Some(current)
+            if !force
+                && !(same_settings(current, &config)
+                    && current.registry_version == config.registry_version) =>
+        {
+            bail!(
+                "{} already exists with different settings; re-run `{TOOL_NAME} init` with the same flags, edit it by hand, or pass --force to overwrite it",
+                config_file.display()
+            )
+        }
         _ => true,
     };
 
@@ -258,25 +277,77 @@ fn switch_command(config: &Config, tag: &str) -> String {
     command + &format!(" --registry-version {} --force", shell_word(tag))
 }
 
-/// Picks the registry release matching the project's gpui dependency.
+/// Whether two configs agree on everything but the release and how it was
+/// chosen.
+fn same_settings(a: &Config, b: &Config) -> bool {
+    a.registry == b.registry && a.path == b.path && a.module == b.module
+}
+
+/// Keeps `current`'s pinned release (chosen with `--registry-version` or
+/// `--nearest`) on a re-run without `--registry-version`, as long as
+/// releases.json still lists it. It is not checked against the gpui
+/// dependency again; the warning says so when it doesn't match, or names
+/// the release that now does.
+fn keep_pinned(
+    releases: &Releases,
+    gpui: &GpuiDep,
+    current: &Config,
+    config_file: &Path,
+    warnings: &mut Vec<String>,
+) -> anyhow::Result<(String, bool)> {
+    let tag = &current.registry_version;
+    let matching = match pick_release(releases, gpui) {
+        Pick::Matched(r) | Pick::Untested { release: r, .. } => Some(r.tag),
+        Pick::NoMatch { .. } => None,
+    };
+    if !releases.releases.iter().any(|r| r.tag == *tag) {
+        let switch = match &matching {
+            Some(m) => format!(
+                "run `{}` to switch to {m}, the release matching your gpui",
+                switch_command(current, m)
+            ),
+            None => {
+                format!("run `{TOOL_NAME} init --registry-version <tag> --force` to choose another")
+            }
+        };
+        bail!(
+            "{} pins registry release {tag} (chosen with --registry-version or --nearest), which releases.json no longer lists. Pass --registry-version {tag} to keep using it, or {switch}",
+            config_file.display()
+        );
+    }
+    match matching {
+        Some(m) if m != *tag => warnings.push(format!(
+            "keeping registry release {tag} from {CONFIG_FILE} (chosen with --registry-version or --nearest); {m} matches your gpui dependency, run `{}` to switch",
+            switch_command(current, &m)
+        )),
+        _ if !is_acceptable(releases, gpui, tag) => warnings.push(format!(
+            "keeping registry release {tag} from {CONFIG_FILE} (chosen with --registry-version or --nearest); it is not tested against your gpui dependency"
+        )),
+        _ => {}
+    }
+    Ok((tag.clone(), true))
+}
+
+/// Picks the registry release matching the project's gpui dependency, and
+/// whether it was chosen by hand (`--nearest`) rather than matched.
 fn pick_tag(
     releases: &Releases,
     gpui: &GpuiDep,
     nearest: bool,
     warnings: &mut Vec<String>,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<(String, bool)> {
     Ok(match pick_release(releases, gpui) {
-        Pick::Matched(release) => release.tag,
+        Pick::Matched(release) => (release.tag, false),
         Pick::Untested { release, warning } => {
             warnings.push(warning);
-            release.tag
+            (release.tag, false)
         }
         Pick::NoMatch { nearest: Some(n) } if nearest => {
             warnings.push(format!(
                 "no release matches your gpui dependency; using nearest {} (tested against gpui {}) because of --nearest",
                 n.tag, n.gpui
             ));
-            n.tag
+            (n.tag, true)
         }
         Pick::NoMatch { nearest: Some(n) } => bail!(
             "no registry release matches your gpui dependency; nearest release is {} (gpui {}). Pass --nearest to use it, or --registry-version <tag> to choose one",
@@ -299,6 +370,7 @@ mod tests {
             registry_version: "v1".into(),
             path: path.into(),
             module: "crate::x".into(),
+            pinned: false,
         }
     }
 

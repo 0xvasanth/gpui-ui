@@ -14,6 +14,12 @@ pub struct Config {
     /// Directory (relative to the project root) holding installed components.
     pub path: PathBuf,
     pub module: String,
+    /// Whether `registry_version` was chosen by hand (`--registry-version`
+    /// or `--nearest`) rather than matched to the gpui dependency. A pinned
+    /// release is kept on re-runs without a gpui compatibility check.
+    /// Configs written before this field existed count as unpinned.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
 }
 
 impl Config {
@@ -47,6 +53,7 @@ mod tests {
             registry_version: "0.1.0".into(),
             path: "src/ui".into(),
             module: "ui".into(),
+            pinned: false,
         }
     }
 
@@ -57,6 +64,34 @@ mod tests {
         c.save(dir.path()).unwrap();
         assert!(dir.path().join(crate::consts::CONFIG_FILE).exists());
         assert_eq!(Config::load(dir.path()).unwrap(), c);
+    }
+
+    #[test]
+    fn pinned_is_written_only_when_set_and_defaults_to_false() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(crate::consts::CONFIG_FILE);
+        sample().save(dir.path()).unwrap();
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("pinned"));
+
+        let pinned = Config {
+            pinned: true,
+            ..sample()
+        };
+        pinned.save(dir.path()).unwrap();
+        assert!(
+            std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("pinned = true")
+        );
+        assert_eq!(Config::load(dir.path()).unwrap(), pinned);
+
+        // A config from before the field existed.
+        std::fs::write(
+            &file,
+            "registry = \"r\"\nregistry_version = \"v\"\npath = \"src/ui\"\nmodule = \"crate::ui\"\n",
+        )
+        .unwrap();
+        assert!(!Config::load(dir.path()).unwrap().pinned);
     }
 
     #[test]
