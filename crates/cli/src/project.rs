@@ -15,6 +15,9 @@ pub enum GpuiDep {
 pub struct Project {
     pub root: PathBuf,
     pub gpui: GpuiDep,
+    /// The `[dependencies]` key gpui is under: `gpui`, or another name when
+    /// renamed with `package = "gpui"`. Copied code always says `gpui::`.
+    pub gpui_key: String,
 }
 
 /// Reads `dir/Cargo.toml` and works out how it depends on `gpui`.
@@ -39,6 +42,7 @@ pub fn detect(dir: &Path) -> anyhow::Result<Project> {
     Ok(Project {
         root: dir.to_path_buf(),
         gpui,
+        gpui_key: key.to_string(),
     })
 }
 
@@ -282,7 +286,9 @@ mod tests {
             "Cargo.toml",
             "[dependencies]\nmy_gpui = { package = \"gpui\", workspace = true }\n",
         );
-        assert_eq!(detect(&member).unwrap().gpui, req("^0.3.2"));
+        let p = detect(&member).unwrap();
+        assert_eq!(p.gpui, req("^0.3.2"));
+        assert_eq!(p.gpui_key, "my_gpui");
     }
 
     #[test]
@@ -293,7 +299,16 @@ mod tests {
             "Cargo.toml",
             "[dependencies]\nmy_gpui = { package = \"gpui\", version = \"0.3\" }\n",
         );
-        assert_eq!(detect(d.path()).unwrap().gpui, req("^0.3"));
+        let p = detect(d.path()).unwrap();
+        assert_eq!(p.gpui, req("^0.3"));
+        assert_eq!(p.gpui_key, "my_gpui");
+    }
+
+    #[test]
+    fn plain_dependency_key_is_gpui() {
+        let d = tempfile::tempdir().unwrap();
+        write(d.path(), "Cargo.toml", "[dependencies]\ngpui = \"0.3\"\n");
+        assert_eq!(detect(d.path()).unwrap().gpui_key, "gpui");
     }
 
     #[test]

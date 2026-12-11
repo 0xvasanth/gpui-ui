@@ -97,6 +97,14 @@ pub fn run_with(
     warnings.append(&mut report.warnings);
     report.warnings = warnings;
 
+    if project.gpui_key != "gpui" {
+        // Copied code refers to `gpui::`; alias the renamed crate once (a
+        // `-` in the dependency key is `_` in the crate name).
+        report.manual_steps.push(format!(
+            "Add `extern crate {} as gpui;` to src/main.rs (or src/lib.rs)",
+            project.gpui_key.replace('-', "_")
+        ));
+    }
     let name = module.rsplit("::").next().unwrap_or(module);
     report
         .manual_steps

@@ -1047,3 +1047,80 @@ fn add_output_has_no_overwrite_hint_for_dependencies() {
         "{stdout}"
     );
 }
+
+// ---- renamed gpui dependency ----
+
+#[test]
+fn init_with_renamed_gpui_asks_for_extern_crate_alias() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("Cargo.toml"),
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nmy_gpui = { package = \"gpui\", version = \"0.3.0\" }\n",
+    )
+    .unwrap();
+    let report = init::run(
+        dir.path(),
+        &registry_arg(),
+        Path::new("src/ui"),
+        "crate::ui",
+        None,
+        false,
+    )
+    .unwrap();
+    assert!(
+        report.manual_steps.contains(
+            &"Add `extern crate my_gpui as gpui;` to src/main.rs (or src/lib.rs)".to_string()
+        ),
+        "{:?}",
+        report.manual_steps
+    );
+}
+
+#[test]
+fn init_with_plain_gpui_has_no_extern_crate_step() {
+    let dir = project();
+    let report = init::run(
+        dir.path(),
+        &registry_arg(),
+        Path::new("src/ui"),
+        "crate::ui",
+        None,
+        false,
+    )
+    .unwrap();
+    assert!(
+        !report
+            .manual_steps
+            .iter()
+            .any(|s| s.contains("extern crate")),
+        "{:?}",
+        report.manual_steps
+    );
+}
+
+#[test]
+fn init_with_dashed_renamed_gpui_uses_crate_name() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("Cargo.toml"),
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\nmy-gpui = { package = \"gpui\", version = \"0.3.0\" }\n",
+    )
+    .unwrap();
+    let report = init::run(
+        dir.path(),
+        &registry_arg(),
+        Path::new("src/ui"),
+        "crate::ui",
+        None,
+        false,
+    )
+    .unwrap();
+    assert!(
+        report
+            .manual_steps
+            .iter()
+            .any(|s| s.contains("`extern crate my_gpui as gpui;`")),
+        "{:?}",
+        report.manual_steps
+    );
+}
