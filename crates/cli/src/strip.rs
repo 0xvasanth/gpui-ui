@@ -13,7 +13,7 @@ use std::ops::Range;
 use std::str::FromStr;
 
 use anyhow::anyhow;
-use proc_macro2::{Delimiter, TokenStream, TokenTree};
+use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
 
 /// Drops every top-level item annotated `#[cfg(test)]` (with the attributes
 /// around it), plus the line break after it and one following blank line.
@@ -29,6 +29,14 @@ pub fn strip_test_items(source: &str) -> anyhow::Result<String> {
     let mut attrs_start: Option<usize> = None;
     let mut is_test = false;
     while i < tokens.len() {
+        // `#![...]` (and `//!`, which lexes the same) belongs to the file,
+        // not to the item that follows.
+        if is_inner_attribute(&tokens[i..]) {
+            attrs_start = None;
+            is_test = false;
+            i += 3;
+            continue;
+        }
         if let Some(group) = outer_attribute(&tokens[i..]) {
             attrs_start.get_or_insert(tokens[i].span().byte_range().start);
             is_test |= is_cfg_test(group);
@@ -66,6 +74,17 @@ fn outer_attribute(tokens: &[TokenTree]) -> Option<&proc_macro2::Group> {
     }
 }
 
+/// `#![...]` at the start of `tokens`.
+fn is_inner_attribute(tokens: &[TokenTree]) -> bool {
+    matches!(
+        tokens,
+        [TokenTree::Punct(hash), TokenTree::Punct(bang), TokenTree::Group(group), ..]
+            if hash.as_char() == '#'
+                && bang.as_char() == '!'
+                && group.delimiter() == Delimiter::Bracket
+    )
+}
+
 /// Whether an attribute's bracket group is exactly `cfg(test)`.
 fn is_cfg_test(attr: &proc_macro2::Group) -> bool {
     let inner: Vec<TokenTree> = attr.stream().into_iter().collect();
@@ -79,25 +98,73 @@ fn is_cfg_test(attr: &proc_macro2::Group) -> bool {
     matches!(args.as_slice(), [TokenTree::Ident(test)] if test == "test")
 }
 
-/// Index one past the last token of the item starting at `start`: through the
-/// first top-level `;` or `{...}` block (and a `;` right after that block, as
-/// in `const X: T = { .. };`).
+/// Index one past the last token of the item starting at `start`.
+///
+/// `const`, `static`, `use`, `type` and `extern crate` items end at their
+/// first top-level `;`; braces before it belong to the expression or path
+/// (`const X: T = S { a: 1 }.m();`, `use a::{b, c};`).
+///
+/// Every other item ends at its first top-level `;` or at the first `{...}`
+/// block outside `<...>` generics (and a `;` right after that block). Brace
+/// groups inside generics are const arguments or defaults, as in
+/// `fn f() -> Foo<{ N }> {}`. Outside an expression, a top-level `<` or `>`
+/// is always a generics bracket, apart from the `>` of `->`.
 fn item_end(tokens: &[TokenTree], start: usize) -> usize {
+    let semicolon_only = ends_at_semicolon(&tokens[start..]);
+    let mut depth = 0usize;
     let mut i = start;
     while i < tokens.len() {
         match &tokens[i] {
             TokenTree::Punct(p) if p.as_char() == ';' => return i + 1,
-            TokenTree::Group(g) if g.delimiter() == Delimiter::Brace => {
+            TokenTree::Punct(p) if p.as_char() == '<' && !semicolon_only => depth += 1,
+            TokenTree::Punct(p) if p.as_char() == '>' && !semicolon_only => {
+                let arrow = i > start
+                    && matches!(
+                        &tokens[i - 1],
+                        TokenTree::Punct(prev)
+                            if prev.as_char() == '-' && prev.spacing() == Spacing::Joint
+                    );
+                if !arrow {
+                    depth = depth.saturating_sub(1);
+                }
+            }
+            TokenTree::Group(g)
+                if g.delimiter() == Delimiter::Brace && !semicolon_only && depth == 0 =>
+            {
                 let after = i + 1;
                 return match tokens.get(after) {
                     Some(TokenTree::Punct(p)) if p.as_char() == ';' => after + 1,
                     _ => after,
                 };
             }
-            _ => i += 1,
+            _ => {}
         }
+        i += 1;
     }
     tokens.len()
+}
+
+/// Whether the item at the start of `tokens` is one that always ends with a
+/// `;`: `const` (but not `const fn`), `static`, `use`, `type` or
+/// `extern crate`.
+fn ends_at_semicolon(tokens: &[TokenTree]) -> bool {
+    let mut saw_const = false;
+    for token in tokens {
+        match token {
+            TokenTree::Ident(ident) => match ident.to_string().as_str() {
+                "static" | "use" | "type" | "crate" => return true,
+                "const" => saw_const = true,
+                "fn" => return false,
+                "pub" | "unsafe" | "async" | "extern" | "default" | "safe" => {}
+                _ => return saw_const,
+            },
+            // `pub(crate)` and `extern "C"`.
+            TokenTree::Group(g) if g.delimiter() == Delimiter::Parenthesis => {}
+            TokenTree::Literal(_) => {}
+            _ => return saw_const,
+        }
+    }
+    saw_const
 }
 
 /// Widens a removal to whole lines: leading indentation, the rest of the last
@@ -236,6 +303,70 @@ impl Theme {
         let with_tests =
             format!("{src}\n#[cfg(test)]\nmod tests {{\n    #[test]\n    fn t() {{}}\n}}\n");
         assert_eq!(strip(&with_tests), src);
+    }
+
+    #[test]
+    fn removes_test_module_after_inner_doc_comment() {
+        let src = "//! docs\n#[cfg(test)]\nmod tests {\n    fn t() {}\n}\n";
+        assert_eq!(strip(src), "//! docs\n");
+    }
+
+    #[test]
+    fn removes_test_module_after_inner_attributes() {
+        let src = "\
+//! Module doc.
+//! More doc.
+#![allow(dead_code)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
+
+pub fn keep() {}
+
+#[cfg(test)]
+mod tests {}
+";
+        assert_eq!(
+            strip(src),
+            "//! Module doc.\n//! More doc.\n#![allow(dead_code)]\n#![cfg_attr(docsrs, feature(doc_cfg))]\n\npub fn keep() {}\n"
+        );
+        // A test item right after the inner attributes goes too.
+        let src = "#![allow(dead_code)]\n#[cfg(test)]\nuse std::cell::Cell;\nfn keep() {}\n";
+        assert_eq!(strip(src), "#![allow(dead_code)]\nfn keep() {}\n");
+    }
+
+    #[test]
+    fn braces_in_a_signature_do_not_end_the_item() {
+        let src = "\
+#[cfg(test)]
+fn f() -> Foo<{ N }> {}
+fn keep() -> Foo<{ N }> {}
+#[cfg(test)]
+impl<const M: usize> Tr for Foo<{ M }> where Foo<{ M }>: Clone, {}
+#[cfg(test)]
+struct S<const D: usize = { 3 }> { a: [u8; D] }
+#[cfg(test)]
+pub(crate) const fn g<F: Fn(u8) -> u8>(f: F) -> Bar<{ 1 }> { f(1) }
+fn keep2() {}
+";
+        assert_eq!(strip(src), "fn keep() -> Foo<{ N }> {}\nfn keep2() {}\n");
+    }
+
+    #[test]
+    fn braces_in_an_expression_do_not_end_the_item() {
+        let src = "\
+#[cfg(test)]
+const X: T = S { a: 1 }.m();
+static Y: T = S { a: 1 }.m();
+#[cfg(test)]
+static Z: bool = S { a: 1 }.n() < 2;
+#[cfg(test)]
+use a::{b, c};
+#[cfg(test)]
+type A = Foo<{ N }>;
+#[cfg(test)]
+extern crate alloc;
+fn keep() {}
+";
+        assert_eq!(strip(src), "static Y: T = S { a: 1 }.m();\nfn keep() {}\n");
     }
 
     #[test]
