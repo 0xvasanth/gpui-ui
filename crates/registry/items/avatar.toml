@@ -1,0 +1,5 @@
+name = "avatar"
+kind = "component"
+files = [{ source = "src/components/avatar.rs", target = "avatar.rs" }]
+registry_deps = ["theme"]
+crate_deps = []

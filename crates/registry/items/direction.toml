@@ -1,0 +1,6 @@
+name = "direction"
+kind = "component"
+files = [{ source = "src/components/direction.rs", target = "direction.rs" }]
+registry_deps = []
+crate_deps = []
+init = "direction::init"

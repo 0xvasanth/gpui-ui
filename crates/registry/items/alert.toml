@@ -1,0 +1,5 @@
+name = "alert"
+kind = "component"
+files = [{ source = "src/components/alert.rs", target = "alert.rs" }]
+registry_deps = ["theme", "icon"]
+crate_deps = []

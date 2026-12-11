@@ -1,0 +1,5 @@
+name = "card"
+kind = "component"
+files = [{ source = "src/components/card.rs", target = "card.rs" }]
+registry_deps = ["theme"]
+crate_deps = []

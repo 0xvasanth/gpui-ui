@@ -1,0 +1,5 @@
+name = "separator"
+kind = "component"
+files = [{ source = "src/components/separator.rs", target = "separator.rs" }]
+registry_deps = ["theme"]
+crate_deps = []

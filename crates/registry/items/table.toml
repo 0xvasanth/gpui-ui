@@ -1,0 +1,5 @@
+name = "table"
+kind = "component"
+files = [{ source = "src/components/table.rs", target = "table.rs" }]
+registry_deps = ["theme", "focus-ring"]
+crate_deps = []

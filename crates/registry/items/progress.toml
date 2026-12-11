@@ -1,0 +1,5 @@
+name = "progress"
+kind = "component"
+files = [{ source = "src/components/progress.rs", target = "progress.rs" }]
+registry_deps = ["theme"]
+crate_deps = []

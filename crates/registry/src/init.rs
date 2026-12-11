@@ -5,4 +5,5 @@ use gpui::App;
 /// Calls every registry item's `init`, dependencies first.
 pub fn init(cx: &mut App) {
     crate::theme::init(cx);
+    crate::components::direction::init(cx);
 }

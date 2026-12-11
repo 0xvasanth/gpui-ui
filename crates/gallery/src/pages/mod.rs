@@ -2,10 +2,27 @@
 
 use gpui::{AnyElement, App, Window};
 
+pub mod alert;
+pub mod aspect_ratio;
+pub mod avatar;
+pub mod badge;
+pub mod breadcrumb;
 pub mod button;
+pub mod button_group;
+pub mod card;
+pub mod direction;
+pub mod empty;
 pub mod icon;
+pub mod item;
 pub mod kbd;
 pub mod label;
+pub mod pagination;
+pub mod progress;
+pub mod separator;
+pub mod skeleton;
+pub mod spinner;
+pub mod table;
+pub mod typography;
 
 /// Renders one gallery page.
 pub type PageFn = fn(&mut Window, &mut App) -> AnyElement;
@@ -13,8 +30,25 @@ pub type PageFn = fn(&mut Window, &mut App) -> AnyElement;
 /// Every gallery page as `(item name, title, render fn)`, sorted by title.
 #[rustfmt::skip]
 pub const PAGES: &[(&str, &str, PageFn)] = &[
+    ("alert", "Alert", alert::page),
+    ("aspect-ratio", "Aspect Ratio", aspect_ratio::page),
+    ("avatar", "Avatar", avatar::page),
+    ("badge", "Badge", badge::page),
+    ("breadcrumb", "Breadcrumb", breadcrumb::page),
     ("button", "Button", button::page),
+    ("button-group", "Button Group", button_group::page),
+    ("card", "Card", card::page),
+    ("direction", "Direction", direction::page),
+    ("empty", "Empty", empty::page),
     ("icon", "Icon", icon::page),
+    ("item", "Item", item::page),
     ("kbd", "Kbd", kbd::page),
     ("label", "Label", label::page),
+    ("pagination", "Pagination", pagination::page),
+    ("progress", "Progress", progress::page),
+    ("separator", "Separator", separator::page),
+    ("skeleton", "Skeleton", skeleton::page),
+    ("spinner", "Spinner", spinner::page),
+    ("table", "Table", table::page),
+    ("typography", "Typography", typography::page),
 ];

@@ -1,0 +1,5 @@
+name = "item"
+kind = "component"
+files = [{ source = "src/components/item.rs", target = "item.rs" }]
+registry_deps = ["theme", "focus-ring", "icon", "separator"]
+crate_deps = []

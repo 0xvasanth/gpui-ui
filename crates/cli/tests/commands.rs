@@ -2243,7 +2243,7 @@ fn add_item_with_several_files_handles_init_once() {
         let source = button.files[0].source.clone();
         button.files.push(ItemFile {
             source,
-            target: "button_group.rs".into(),
+            target: "button_extra.rs".into(),
         });
         button.init = Some("button::init".into());
     });
@@ -2252,7 +2252,7 @@ fn add_item_with_several_files_handles_init_once() {
 
     let after = read(dir.path(), "src/ui/mod.rs");
     assert!(
-        after.contains("pub mod button;\npub mod button_group;\n"),
+        after.contains("pub mod button;\npub mod button_extra;\n"),
         "{after}"
     );
     assert_eq!(
