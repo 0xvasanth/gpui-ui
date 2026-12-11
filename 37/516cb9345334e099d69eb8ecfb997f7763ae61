@@ -1,0 +1,29 @@
+crates/cli/Cargo.toml
+  s_2e8820f7676057::t_2b4bc62e7be78d 10-15
+crates/cli/src/consts.rs
+  s_2e8820f7676057::t_2b4bc62e7be78d 1-6
+crates/cli/src/project.rs
+  s_2e8820f7676057::t_03a53f90f691ef 33
+  s_2e8820f7676057::t_2b4bc62e7be78d 1-2,4-19,122-139,145-187,192-197,207-218,224-231,237-238,244-274
+  s_2e8820f7676057::t_33fe2561ce2478 3,20-32,34-121,140-144,188-191,198-206,219-223,232-236,239-243
+crates/cli/src/lib.rs
+  s_2e8820f7676057::t_2b4bc62e7be78d 1-2
+Cargo.lock
+  s_2e8820f7676057::t_f6842bc22b8d66 433-434,436-437,3118-3132,3157-3165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "37516cb9345334e099d69eb8ecfb997f7763ae61",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
