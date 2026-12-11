@@ -1,0 +1,23 @@
+crates/registry/src/components/mod.rs
+  s_2e8820f7676057::t_3a1516ca0b0bf6 1
+crates/registry/src/components/button.rs
+  s_2e8820f7676057::t_3a1516ca0b0bf6 1-174,176-189,192-272
+  s_2e8820f7676057::t_8184ad5a113cb3 175
+  s_2e8820f7676057::t_59ecbf1ed816fb 190-191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "188cef080cde6b1b09112081dd318a735d9b13d4",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
