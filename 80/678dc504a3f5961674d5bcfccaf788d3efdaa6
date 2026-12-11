@@ -1,0 +1,21 @@
+crates/registry/src/components/skeleton.rs
+  s_2e8820f7676057::t_b7fc4308121312 69-122
+  s_2e8820f7676057::t_e61453cbc15a87 26-29
+  s_2e8820f7676057::t_8d121258b08283 60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "80678dc504a3f5961674d5bcfccaf788d3efdaa6",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
