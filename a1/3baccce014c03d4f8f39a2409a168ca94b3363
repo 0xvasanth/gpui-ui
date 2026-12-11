@@ -1,0 +1,36 @@
+crates/gallery/src/pages/mod.rs
+  s_2e8820f7676057::t_143fe68c0d3c47 9,21
+crates/registry/src/components/overlay.rs
+  s_2e8820f7676057::t_cbe043c9e04dc4 475-551
+  s_2e8820f7676057::t_0450e5a326352f 26-27
+crates/registry/src/components/popover.rs
+  s_2e8820f7676057::t_2fcc051fecbe68 1-16,19-99,104-254,256-257,259-374,379-385
+  s_2e8820f7676057::t_071ea4941e348c 17-18,100-103,255,258,375-378
+crates/registry/src/components/mod.rs
+  s_2e8820f7676057::t_143fe68c0d3c47 9
+registry.json
+  s_2e8820f7676057::t_143fe68c0d3c47 94-108
+  s_2e8820f7676057::t_da02172078fb80 93
+crates/gallery/src/pages/popover.rs
+  s_2e8820f7676057::t_a3c1f98f8925b9 1-19,21-64,68-130,132-133,135-138,140-148
+  s_2e8820f7676057::t_143fe68c0d3c47 131,134,139
+  s_2e8820f7676057::t_071ea4941e348c 20,65-67
+crates/registry/items/popover.toml
+  s_2e8820f7676057::t_1ce9749a9efaa1 1-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a13baccce014c03d4f8f39a2409a168ca94b3363",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
