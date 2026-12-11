@@ -2,6 +2,7 @@ pub mod commands;
 pub mod config;
 pub mod consts;
 pub mod modfile;
+pub mod output;
 pub mod project;
 pub mod resolve;
 pub mod rewrite;

@@ -2,11 +2,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, anyhow};
 
-use super::{Report, ensure_contained, relative};
+use super::{Report, ensure_contained, ensure_targets_contained, fetch_rewritten, relative};
 use crate::config::Config;
 use crate::modfile::{self, Inserted};
 use crate::resolve::resolve;
-use crate::rewrite::rewrite;
 use crate::source::{Source, source_for};
 
 /// Copies `items` (and their registry deps) into the project's ui dir.
@@ -37,25 +36,19 @@ pub fn run_with(
     let resolved = resolve(&registry, items)?;
     let ui_dir = dir.join(&config.path);
 
-    // Registry data may be remote: never let a target escape the ui dir.
-    for item in &resolved {
-        for file in &item.files {
-            ensure_contained(
-                Path::new(&file.target),
-                &format!("target of registry item `{}`", item.name),
-            )?;
-        }
-    }
+    ensure_targets_contained(resolved.iter().copied())?;
 
     // Fetch + rewrite everything in memory first.
     let mut files: Vec<(PathBuf, String)> = Vec::new();
     for item in &resolved {
         for file in &item.files {
-            let text = source
-                .file(&config.registry_version, &file.source)
-                .with_context(|| format!("fetching `{}` for `{}`", file.source, item.name))?;
-            let text = rewrite(&text, &config.module)
-                .with_context(|| format!("rewriting `{}`", file.source))?;
+            let text = fetch_rewritten(
+                source,
+                &config.registry_version,
+                &file.source,
+                &config.module,
+                &item.name,
+            )?;
             files.push((ui_dir.join(&file.target), text));
         }
     }

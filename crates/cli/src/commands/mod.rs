@@ -7,9 +7,11 @@ pub mod list;
 
 use std::path::{Component, Path, PathBuf};
 
-use anyhow::bail;
+use anyhow::{Context, bail};
 
-use crate::schema::CrateDep;
+use crate::rewrite::rewrite;
+use crate::schema::{CrateDep, RegistryItem};
+use crate::source::Source;
 
 /// What a command did and what the user still has to do.
 /// Paths are relative to the project root where possible.
@@ -40,4 +42,34 @@ pub(crate) fn ensure_contained(path: &Path, what: &str) -> anyhow::Result<()> {
         );
     }
     Ok(())
+}
+
+/// Registry data may be remote: fails if any item's file target could escape
+/// the ui dir. Shared by every command that maps targets onto disk.
+pub(crate) fn ensure_targets_contained<'a>(
+    items: impl IntoIterator<Item = &'a RegistryItem>,
+) -> anyhow::Result<()> {
+    for item in items {
+        for file in &item.files {
+            ensure_contained(
+                Path::new(&file.target),
+                &format!("target of registry item `{}`", item.name),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Fetches `source_path` at `tag` and applies the module-path rewrite.
+pub(crate) fn fetch_rewritten(
+    source: &dyn Source,
+    tag: &str,
+    source_path: &str,
+    module: &str,
+    item_name: &str,
+) -> anyhow::Result<String> {
+    let text = source
+        .file(tag, source_path)
+        .with_context(|| format!("fetching `{source_path}` for `{item_name}`"))?;
+    rewrite(&text, module).with_context(|| format!("rewriting `{source_path}`"))
 }

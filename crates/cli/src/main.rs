@@ -5,6 +5,7 @@ use clap::{Parser, Subcommand};
 use cli::commands::diff::FileDiff;
 use cli::commands::{self, Report};
 use cli::consts::{CONFIG_FILE, DEFAULT_REGISTRY_URL, TOOL_NAME};
+use cli::output::sanitize_for_terminal as safe;
 
 #[derive(Parser)]
 #[command(name = TOOL_NAME, version, about = "Copy GPUI components into your project")]
@@ -61,7 +62,7 @@ fn main() -> ExitCode {
     match run(Cli::parse()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("error: {e:#}");
+            eprintln!("error: {}", safe(&format!("{e:#}")));
             ExitCode::FAILURE
         }
     }
@@ -104,20 +105,23 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         }
         Command::Diff { item, against } => {
             let diffs = commands::diff::run(&dir, item.as_deref(), against.as_deref())?;
-            print_diffs(&diffs);
+            print_diffs(&diffs, item.as_deref());
         }
         Command::List => {
             for (name, kind) in commands::list::run(&dir)? {
-                println!("{name:<20} {}", format!("{kind:?}").to_lowercase());
+                println!("{:<20} {}", safe(&name), format!("{kind:?}").to_lowercase());
             }
         }
     }
     Ok(())
 }
 
-fn print_diffs(diffs: &[FileDiff]) {
+fn print_diffs(diffs: &[FileDiff], item: Option<&str>) {
     if diffs.is_empty() {
-        println!("nothing installed");
+        match item {
+            Some(name) => println!("`{}` is not installed", safe(name)),
+            None => println!("nothing installed"),
+        }
         return;
     }
     let mut seen: Vec<&str> = Vec::new();
@@ -132,41 +136,41 @@ fn print_diffs(diffs: &[FileDiff]) {
             .filter(|d| d.item == item && !d.unified.is_empty())
             .collect();
         if changed.is_empty() {
-            println!("{item}: up to date");
+            println!("{}: up to date", safe(item));
         }
         for d in changed {
-            print!("{}", d.unified);
+            print!("{}", safe(&d.unified));
         }
     }
 }
 
 fn print_report(report: &Report) {
     for path in &report.written {
-        println!("wrote    {}", path.display());
+        println!("wrote    {}", safe(&path.display().to_string()));
     }
     for path in &report.skipped {
         if path.as_os_str() == CONFIG_FILE {
-            println!("kept     {} (unchanged)", path.display());
+            println!("kept     {} (unchanged)", safe(&path.display().to_string()));
         } else {
             println!(
                 "skipped  {} (exists; use --overwrite to replace)",
-                path.display()
+                safe(&path.display().to_string())
             );
         }
     }
     for warning in &report.warnings {
-        println!("warning: {warning}");
+        println!("warning: {}", safe(warning));
     }
     if !report.crate_deps.is_empty() {
         println!("\nAdd these crate dependencies:");
         for dep in &report.crate_deps {
-            println!("  cargo add {}@{}", dep.name, dep.version);
+            println!("  cargo add {}@{}", safe(&dep.name), safe(&dep.version));
         }
     }
     if !report.manual_steps.is_empty() {
         println!("\nNext steps:");
         for (i, step) in report.manual_steps.iter().enumerate() {
-            println!("  {}. {step}", i + 1);
+            println!("  {}. {}", i + 1, safe(step));
         }
     }
 }

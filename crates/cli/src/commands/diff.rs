@@ -3,9 +3,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, bail};
 use similar::TextDiff;
 
-use super::{ensure_contained, relative};
+use super::{ensure_contained, ensure_targets_contained, fetch_rewritten, relative};
 use crate::config::Config;
-use crate::rewrite::rewrite;
 use crate::schema::RegistryItem;
 use crate::source::{Source, source_for};
 
@@ -56,15 +55,7 @@ pub fn run_with(
         None => registry.items.iter().collect(),
     };
 
-    // Registry data may be remote: never let a target escape the ui dir.
-    for it in &items {
-        for file in &it.files {
-            ensure_contained(
-                Path::new(&file.target),
-                &format!("target of registry item `{}`", it.name),
-            )?;
-        }
-    }
+    ensure_targets_contained(items.iter().copied())?;
 
     let ui_dir = dir.join(&config.path);
     let mut diffs = Vec::new();
@@ -78,11 +69,7 @@ pub fn run_with(
                     return Err(e).with_context(|| format!("reading {}", local_path.display()));
                 }
             };
-            let upstream = source
-                .file(tag, &file.source)
-                .with_context(|| format!("fetching `{}` for `{}`", file.source, it.name))?;
-            let upstream = rewrite(&upstream, &config.module)
-                .with_context(|| format!("rewriting `{}`", file.source))?;
+            let upstream = fetch_rewritten(source, tag, &file.source, &config.module, &it.name)?;
             let path = relative(dir, &local_path);
             let unified = unified(&upstream, &local, &path);
             diffs.push(FileDiff {
