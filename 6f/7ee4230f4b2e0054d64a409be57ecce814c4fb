@@ -1,0 +1,21 @@
+xtask/src/main.rs
+  s_2e8820f7676057::t_e7970b3348f307 49-51,105-158
+  s_2e8820f7676057::t_19d2ee5704710e 6-7,27-47,52-65,67-79
+  s_2e8820f7676057::t_31490324ee21f5 48,159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6f7ee4230f4b2e0054d64a409be57ecce814c4fb",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
