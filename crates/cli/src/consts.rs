@@ -15,3 +15,5 @@ pub const DEFAULT_PATH: &str = "src/ui";
 pub fn default_registry_is_placeholder() -> bool {
     DEFAULT_REGISTRY_URL.contains("OWNER/REPO")
 }
+/// The newest `schema` of registry.json and releases.json this build reads.
+pub const SUPPORTED_SCHEMA: u32 = 1;

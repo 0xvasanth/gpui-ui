@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 
+use crate::consts::{SUPPORTED_SCHEMA, TOOL_NAME};
 use crate::schema::{Registry, Release, Releases};
 
 /// Upper bound for one HTTP request, so an unreachable host can't hang the CLI.
@@ -148,7 +149,26 @@ pub fn source_for(registry: &str) -> Box<dyn Source> {
 }
 
 fn serde_json_from<T: serde::de::DeserializeOwned>(body: &str, origin: &str) -> Result<T> {
-    serde_json::from_str(body).with_context(|| format!("parsing {origin}"))
+    let value: serde_json::Value =
+        serde_json::from_str(body).with_context(|| format!("parsing {origin}"))?;
+    check_schema(value.get("schema"), origin)?;
+    serde_json::from_value(value).with_context(|| format!("parsing {origin}"))
+}
+
+/// Refuses a registry.json or releases.json whose `schema` this build
+/// doesn't read: newer than [`SUPPORTED_SCHEMA`], or missing, 0 or not a
+/// number. Checked before the rest is parsed, since serde would silently
+/// ignore fields a newer format added.
+fn check_schema(schema: Option<&serde_json::Value>, origin: &str) -> Result<()> {
+    match schema.and_then(|s| s.as_u64()) {
+        Some(n) if n > u64::from(SUPPORTED_SCHEMA) => anyhow::bail!(
+            "this registry uses format v{n}; upgrade `{TOOL_NAME}` to use it ({origin})"
+        ),
+        Some(n) if n >= 1 => Ok(()),
+        _ => anyhow::bail!(
+            "{origin}: missing or invalid `schema`; expected a format version from 1 to {SUPPORTED_SCHEMA}"
+        ),
+    }
 }
 
 #[cfg(test)]
@@ -223,6 +243,14 @@ mod tests {
     /// Serves one request with `status_line` and an empty body; returns
     /// the base URL and the server thread.
     fn one_shot_server(status_line: &'static str) -> (String, std::thread::JoinHandle<()>) {
+        serve_once(status_line, String::new())
+    }
+
+    /// Serves one request with `status_line` and `body`.
+    fn serve_once(
+        status_line: &'static str,
+        body: String,
+    ) -> (String, std::thread::JoinHandle<()>) {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -230,8 +258,10 @@ mod tests {
             let (mut s, _) = listener.accept().unwrap();
             let mut buf = [0u8; 1024];
             let _ = s.read(&mut buf);
-            let response =
-                format!("{status_line}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            let response = format!(
+                "{status_line}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
             s.write_all(response.as_bytes()).unwrap();
         });
         (format!("http://{addr}"), server)
@@ -276,6 +306,80 @@ mod tests {
         }
         drop(source);
         assert_eq!(server.join().unwrap(), 3);
+    }
+
+    const REGISTRY_ITEMS: &str = r#""version": "0.1.0", "gpui": "0.3.0", "items": []"#;
+    const RELEASES_ITEMS: &str = r#""releases": []"#;
+
+    fn upgrade_message(n: u32) -> String {
+        format!("this registry uses format v{n}; upgrade `ui` to use it")
+    }
+
+    #[test]
+    fn dir_source_rejects_unsupported_schema() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = DirSource {
+            root: dir.path().to_path_buf(),
+        };
+        let write = |json: String| std::fs::write(dir.path().join("registry.json"), json).unwrap();
+
+        write(format!(r#"{{"schema": 2, {REGISTRY_ITEMS}}}"#));
+        let err = format!("{:#}", src.registry("t").unwrap_err());
+        assert!(err.contains(&upgrade_message(2)), "{err}");
+        // DirSource::releases is built from registry.json, so it fails too.
+        let err = format!("{:#}", src.releases().unwrap_err());
+        assert!(err.contains(&upgrade_message(2)), "{err}");
+
+        for bad in [
+            format!(r#"{{"schema": 0, {REGISTRY_ITEMS}}}"#),
+            format!(r#"{{{REGISTRY_ITEMS}}}"#),
+            format!(r#"{{"schema": "1", {REGISTRY_ITEMS}}}"#),
+        ] {
+            write(bad.clone());
+            let err = format!("{:#}", src.registry("t").unwrap_err());
+            assert!(
+                err.contains("`schema`") && err.contains("registry.json"),
+                "{bad}: {err}"
+            );
+        }
+
+        write(format!(r#"{{"schema": 1, {REGISTRY_ITEMS}}}"#));
+        assert_eq!(src.registry("t").unwrap().schema, 1);
+    }
+
+    #[test]
+    fn http_source_rejects_unsupported_schema() {
+        let (base, server) = serve_once(
+            "HTTP/1.1 200 OK",
+            format!(r#"{{"schema": 3, {RELEASES_ITEMS}}}"#),
+        );
+        let err = format!("{:#}", HttpSource::new(&base).releases().unwrap_err());
+        server.join().unwrap();
+        assert!(err.contains(&upgrade_message(3)), "{err}");
+
+        let (base, server) = serve_once(
+            "HTTP/1.1 200 OK",
+            format!(r#"{{"schema": 9, {REGISTRY_ITEMS}}}"#),
+        );
+        let err = format!("{:#}", HttpSource::new(&base).registry("v1").unwrap_err());
+        server.join().unwrap();
+        assert!(err.contains(&upgrade_message(9)), "{err}");
+
+        let (base, server) = serve_once("HTTP/1.1 200 OK", format!(r#"{{{RELEASES_ITEMS}}}"#));
+        let err = format!("{:#}", HttpSource::new(&base).releases().unwrap_err());
+        server.join().unwrap();
+        assert!(
+            err.contains("`schema`") && err.contains("releases.json"),
+            "{err}"
+        );
+
+        let (base, server) = serve_once(
+            "HTTP/1.1 200 OK",
+            format!(r#"{{"schema": 1, {RELEASES_ITEMS}}}"#),
+        );
+        let releases = HttpSource::new(&base).releases().unwrap();
+        server.join().unwrap();
+        assert_eq!(releases.schema, 1);
     }
 
     #[test]
