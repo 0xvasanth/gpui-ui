@@ -37,9 +37,10 @@ impl HttpSource {
             .build()
             .into();
         let mut resp = agent.get(&url).call().map_err(|e| match e {
-            ureq::Error::StatusCode(code) => {
-                anyhow::anyhow!("GET {url} failed: HTTP status {code}")
-            }
+            ureq::Error::StatusCode(code) => anyhow::Error::new(HttpStatus {
+                url: url.clone(),
+                code,
+            }),
             other => anyhow::anyhow!("GET {url} failed: {other}"),
         })?;
         resp.body_mut()
@@ -48,9 +49,34 @@ impl HttpSource {
     }
 }
 
+/// An HTTP error status, kept as a type so callers can react to a 404.
+#[derive(Debug)]
+struct HttpStatus {
+    url: String,
+    code: u16,
+}
+
+impl std::fmt::Display for HttpStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "GET {} failed: HTTP status {}", self.url, self.code)
+    }
+}
+
+impl std::error::Error for HttpStatus {}
+
 impl Source for HttpSource {
+    /// releases.json always lives on `main` (see the design spec); a 404
+    /// there gets an error that says so.
     fn releases(&self) -> Result<Releases> {
-        let body = self.get("main", "releases.json")?;
+        let body = self.get("main", "releases.json").map_err(|e| {
+            match e.downcast_ref::<HttpStatus>() {
+                Some(status) if status.code == 404 => anyhow::anyhow!(
+                    "no releases.json on the `main` branch of {}; the registry must publish releases.json on `main`, or pass `--registry-version <tag>` to skip release discovery",
+                    self.base.trim_end_matches('/')
+                ),
+                _ => e,
+            }
+        })?;
         serde_json_from(&body, &self.url("main", "releases.json"))
     }
 
@@ -185,6 +211,48 @@ mod tests {
         assert!(
             format!("{err:#}").contains("http://127.0.0.1:1/x/t/registry.json"),
             "{err:#}"
+        );
+    }
+
+    /// Serves one request with `status_line` and an empty body; returns
+    /// the base URL and the server thread.
+    fn one_shot_server(status_line: &'static str) -> (String, std::thread::JoinHandle<()>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = s.read(&mut buf);
+            let response =
+                format!("{status_line}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            s.write_all(response.as_bytes()).unwrap();
+        });
+        (format!("http://{addr}"), server)
+    }
+
+    #[test]
+    fn missing_releases_json_on_main_explains_what_to_do() {
+        let (base, server) = one_shot_server("HTTP/1.1 404 Not Found");
+        let err = HttpSource { base: base.clone() }.releases().unwrap_err();
+        server.join().unwrap();
+        assert_eq!(
+            format!("{err:#}"),
+            format!(
+                "no releases.json on the `main` branch of {base}; the registry must publish releases.json on `main`, or pass `--registry-version <tag>` to skip release discovery"
+            )
+        );
+    }
+
+    #[test]
+    fn other_releases_errors_keep_url_and_status() {
+        let (base, server) = one_shot_server("HTTP/1.1 500 Internal Server Error");
+        let err = HttpSource { base: base.clone() }.releases().unwrap_err();
+        server.join().unwrap();
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains(&format!("{base}/main/releases.json")) && msg.contains("500"),
+            "{msg}"
         );
     }
 
