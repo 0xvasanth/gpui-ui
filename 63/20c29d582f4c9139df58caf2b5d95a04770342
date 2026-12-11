@@ -1,0 +1,26 @@
+crates/cli/src/commands/mod.rs
+  s_2e8820f7676057::t_d11f4ba9ade433 22,24-26
+crates/cli/tests/commands.rs
+  s_2e8820f7676057::t_a29e15264242f1 283-286,965-1049
+crates/cli/src/commands/add.rs
+  s_2e8820f7676057::t_ab20b5265bb1fb 26-28,45-46,56-57,62-71
+crates/cli/src/main.rs
+  s_2e8820f7676057::t_ab20b5265bb1fb 45-46,162-166
+  s_2e8820f7676057::t_3f09e1e52470c1 167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6320c29d582f4c9139df58caf2b5d95a04770342",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
