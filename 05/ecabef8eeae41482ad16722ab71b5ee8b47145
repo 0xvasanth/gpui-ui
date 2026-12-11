@@ -1,0 +1,31 @@
+crates/registry/items/field.toml
+  s_2e8820f7676057::t_47ba986b280db0 1-5
+crates/gallery/src/pages/field.rs
+  s_2e8820f7676057::t_2d78d7b19a1d88 1-183
+  s_2e8820f7676057::t_c7523df6f2c2b2 184-186
+crates/registry/src/components/field.rs
+  s_2e8820f7676057::t_a5c17fca997511 1-483
+  s_2e8820f7676057::t_1fad97090ddd97 484-496
+crates/gallery/src/pages/mod.rs
+  s_2e8820f7676057::t_813ee7a8d1e10f 7,29
+crates/registry/src/components/mod.rs
+  s_2e8820f7676057::t_d9c809c6e61b6d 5
+registry.json
+  s_2e8820f7676057::t_8bf584f1f3e60f 39-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "05ecabef8eeae41482ad16722ab71b5ee8b47145",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
