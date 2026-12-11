@@ -7,13 +7,14 @@
 //! can end with a "+N" count.
 //!
 //! ```text
-//! Avatar::new().src("https://github.com/shadcn.png").name("Shad CN")
-//! AvatarGroup::new().child(Avatar::new().name("Ada Lovelace")).count(3)
+//! Avatar::new("shadcn").src("https://github.com/shadcn.png").name("Shad CN")
+//! AvatarGroup::new().child(Avatar::new("ada").name("Ada Lovelace")).count(3)
 //! ```
 
 use gpui::{
-    AnyElement, App, FontWeight, ImageSource, InteractiveElement, IntoElement, ObjectFit,
-    ParentElement, Pixels, RenderOnce, SharedString, Styled, StyledImage, Window, div, img, px,
+    AnyElement, App, ElementId, FontWeight, ImageSource, InteractiveElement, IntoElement,
+    ObjectFit, ParentElement, Pixels, RenderOnce, SharedString, Styled, StyledImage, Window, div,
+    img, px,
 };
 
 use crate::theme::ActiveTheme;
@@ -39,30 +40,42 @@ impl AvatarSize {
     }
 }
 
-/// Up to two letters for `name`: the first letters of its first and last
-/// words, upper-cased ("Ada Lovelace" -> "AL", "plato" -> "P").
+/// At most two characters for `name`: the first letter (or digit) of its
+/// first and last words, upper-cased ("Ada Lovelace" -> "AL", "plato" ->
+/// "P"). Leading punctuation is skipped ("(Ada) @lovelace" -> "AL"), words
+/// with no letters or digits are ignored, and each initial stays one
+/// character even where upper-casing would make two ("ß" -> "S").
 pub fn initials(name: &str) -> SharedString {
-    let mut words = name.split_whitespace().filter_map(|w| w.chars().next());
+    let mut words = name
+        .split_whitespace()
+        .filter_map(|word| word.chars().find(|c| c.is_alphanumeric()));
     let first = words.next();
     let last = words.next_back();
     first
         .into_iter()
         .chain(last)
-        .flat_map(char::to_uppercase)
+        .filter_map(|c| c.to_uppercase().next())
         .collect::<String>()
         .into()
 }
 
-#[derive(IntoElement, Default)]
+#[derive(IntoElement)]
 pub struct Avatar {
+    id: ElementId,
     src: Option<ImageSource>,
     fallback: Option<SharedString>,
     size: AvatarSize,
 }
 
 impl Avatar {
-    pub fn new() -> Self {
-        Self::default()
+    /// `id` keys the image's loading state, so give each avatar its own.
+    pub fn new(id: impl Into<ElementId>) -> Self {
+        Self {
+            id: id.into(),
+            src: None,
+            fallback: None,
+            size: AvatarSize::Default,
+        }
     }
 
     /// The image: a URL, a file path or any GPUI `ImageSource`.
@@ -115,9 +128,9 @@ impl RenderOnce for Avatar {
             Some(src) => {
                 let loading = fallback.clone();
                 // The id gives the image the element state GPUI needs to
-                // time its loading view.
+                // time its loading view; each avatar keeps its own.
                 img(src)
-                    .id("avatar-image")
+                    .id(self.id)
                     .size_full()
                     .rounded_full()
                     .object_fit(ObjectFit::Cover)
@@ -216,9 +229,32 @@ mod tests {
         assert_eq!(initials("Grace Brewster Murray Hopper"), "GH");
         assert_eq!(initials("plato"), "P");
         assert_eq!(initials("  jean   paul  "), "JP");
-        assert_eq!(initials("élodie ßeta"), "ÉSS", "full Unicode upper-casing");
         assert_eq!(initials(""), "");
         assert_eq!(initials("   "), "");
+    }
+
+    #[test]
+    fn initials_are_at_most_two_characters() {
+        // "ß" upper-cases to "SS"; each initial stays one character.
+        assert_eq!(initials("élodie ßeta"), "ÉS");
+        assert_eq!(initials("ßeta"), "S");
+        for name in ["élodie ßeta", "a b c d e", "ǆemal ǉubić", "ﬀ ﬁ"] {
+            assert!(initials(name).chars().count() <= 2, "{name}");
+        }
+    }
+
+    #[test]
+    fn initials_skip_leading_punctuation() {
+        assert_eq!(initials("(Ada) @lovelace"), "AL");
+        assert_eq!(initials("\"jean\" 'paul'"), "JP");
+        assert_eq!(
+            initials("— Grace — Hopper"),
+            "GH",
+            "dash-only words are ignored"
+        );
+        assert_eq!(initials("@@@ !!!"), "", "nothing to take");
+        assert_eq!(initials("R2-D2"), "R");
+        assert_eq!(initials("#42 crew"), "4C", "digits count");
     }
 
     #[test]
@@ -237,7 +273,7 @@ mod tests {
 
     impl Render for View {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            let avatar = Avatar::new().name("Ada Lovelace");
+            let avatar = Avatar::new("ada").name("Ada Lovelace");
             let avatar = match self.0 {
                 Source::None => avatar,
                 Source::Failing => avatar.src(ImageSource::Custom(Arc::new(|_, _| {

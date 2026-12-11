@@ -1,4 +1,4 @@
-use gpui::{AnyElement, App, IntoElement, ParentElement, Window};
+use gpui::{AnyElement, App, IntoElement, ParentElement, SharedString, Window};
 use registry::components::avatar::{Avatar, AvatarGroup, AvatarSize};
 
 use crate::layout::{note, page as layout_page, row, section};
@@ -7,14 +7,28 @@ pub const TITLE: &str = "Avatar";
 
 const PHOTO: &str = "https://github.com/shadcn.png";
 
+const SIZES: [(AvatarSize, &str); 3] = [
+    (AvatarSize::Sm, "sm"),
+    (AvatarSize::Default, "default"),
+    (AvatarSize::Lg, "lg"),
+];
+
 pub fn page(_window: &mut Window, cx: &mut App) -> AnyElement {
+    let id = |s: String| SharedString::from(s);
     let mut sizes = row();
-    for size in [AvatarSize::Sm, AvatarSize::Default, AvatarSize::Lg] {
-        sizes = sizes.child(Avatar::new().src(PHOTO).name("Shad CN").size(size));
-    }
     let mut fallbacks = row();
-    for size in [AvatarSize::Sm, AvatarSize::Default, AvatarSize::Lg] {
-        fallbacks = fallbacks.child(Avatar::new().name("Ada Lovelace").size(size));
+    for (size, name) in SIZES {
+        sizes = sizes.child(
+            Avatar::new(id(format!("avatar-photo-{name}")))
+                .src(PHOTO)
+                .name("Shad CN")
+                .size(size),
+        );
+        fallbacks = fallbacks.child(
+            Avatar::new(id(format!("avatar-fallback-{name}")))
+                .name("Ada Lovelace")
+                .size(size),
+        );
     }
 
     layout_page(TITLE)
@@ -33,12 +47,12 @@ pub fn page(_window: &mut Window, cx: &mut App) -> AnyElement {
                 .child(
                     row()
                         .child(
-                            Avatar::new()
+                            Avatar::new("avatar-missing-file")
                                 .src("/no/such/avatar.png")
                                 .name("Grace Hopper"),
                         )
                         .child(
-                            Avatar::new()
+                            Avatar::new("avatar-bad-host")
                                 .src("https://invalid.invalid/avatar.png")
                                 .fallback("??"),
                         ),
@@ -49,16 +63,24 @@ pub fn page(_window: &mut Window, cx: &mut App) -> AnyElement {
                 row()
                     .child(
                         AvatarGroup::new()
-                            .child(Avatar::new().src(PHOTO).name("Shad CN"))
-                            .child(Avatar::new().name("Ada Lovelace"))
-                            .child(Avatar::new().name("Grace Hopper"))
+                            .child(Avatar::new("avatar-group-shad").src(PHOTO).name("Shad CN"))
+                            .child(Avatar::new("avatar-group-ada").name("Ada Lovelace"))
+                            .child(Avatar::new("avatar-group-grace").name("Grace Hopper"))
                             .count(3),
                     )
                     .child(
                         AvatarGroup::new()
                             .size(AvatarSize::Lg)
-                            .child(Avatar::new().name("Alan Turing").size(AvatarSize::Lg))
-                            .child(Avatar::new().name("Edsger Dijkstra").size(AvatarSize::Lg))
+                            .child(
+                                Avatar::new("avatar-group-alan")
+                                    .name("Alan Turing")
+                                    .size(AvatarSize::Lg),
+                            )
+                            .child(
+                                Avatar::new("avatar-group-edsger")
+                                    .name("Edsger Dijkstra")
+                                    .size(AvatarSize::Lg),
+                            )
                             .count(12),
                     ),
             ),
