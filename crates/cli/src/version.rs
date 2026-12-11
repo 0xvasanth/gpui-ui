@@ -1,6 +1,6 @@
 //! Choose which registry release matches the user's gpui dependency.
 
-use semver::Version;
+use semver::{Comparator, Op, Version, VersionReq};
 
 use crate::project::GpuiDep;
 use crate::schema::{Release, Releases};
@@ -46,17 +46,51 @@ fn distance(a: &Version, b: &Version) -> (u64, u64, u64) {
     )
 }
 
-/// Lowest version the requirement admits, from its first comparator.
-/// `None` when the requirement has no comparators (`*`).
-fn req_minimum(req: &semver::VersionReq) -> Option<Version> {
-    let c = req.comparators.first()?;
-    Some(Version::new(
-        c.major,
-        c.minor.unwrap_or(0),
-        c.patch.unwrap_or(0),
-    ))
+/// Lowest version a single comparator admits, or `None` for a pure upper
+/// bound (`<`, `<=`). Missing minor/patch parts count as 0, so `=0.3` and
+/// `0.3.*` start at 0.3.0, and `>` steps past the whole given prefix
+/// (`>0.3` starts at 0.4.0, `>0.3.5` at 0.3.6).
+fn lower_bound(c: &Comparator) -> Option<Version> {
+    let full = Version::new(c.major, c.minor.unwrap_or(0), c.patch.unwrap_or(0));
+    match c.op {
+        Op::Exact | Op::GreaterEq | Op::Tilde | Op::Caret | Op::Wildcard => Some(full),
+        Op::Greater => Some(match (c.minor, c.patch) {
+            (Some(minor), Some(patch)) => Version::new(c.major, minor, patch + 1),
+            (Some(minor), None) => Version::new(c.major, minor + 1, 0),
+            _ => Version::new(c.major + 1, 0, 0),
+        }),
+        // Pure upper bounds, and any operator semver adds later.
+        _ => None,
+    }
 }
 
+/// Lowest version the whole requirement admits: comparators are ANDed, so
+/// it is the highest of their lower bounds, in whatever order they appear.
+/// `None` when no comparator sets a lower bound (`*`, `<0.4`, `<=0.3`).
+fn req_minimum(req: &VersionReq) -> Option<Version> {
+    req.comparators.iter().filter_map(lower_bound).max()
+}
+
+/// The version `nearest` is measured from when nothing matches: the
+/// requirement's minimum, or else its first upper bound.
+fn req_anchor(req: &VersionReq) -> Option<Version> {
+    req_minimum(req).or_else(|| {
+        req.comparators
+            .first()
+            .map(|c| Version::new(c.major, c.minor.unwrap_or(0), c.patch.unwrap_or(0)))
+    })
+}
+
+/// Picks the registry release for the user's gpui dependency.
+///
+/// With a lower bound, a release matches when its gpui is
+/// [`compatible`] with the lowest version the requirement admits (that is
+/// the gpui the release was tested against; patch levels are ignored).
+///
+/// Without one (`*`, `<0.4`, `<=0.3`) there is no minimum to compare
+/// against, so a release matches when its gpui satisfies the requirement
+/// itself, and the newest such release wins: for `<0.4` that is the newest
+/// release tested below 0.4, which is what cargo resolves gpui to as well.
 pub fn pick_release(releases: &Releases, dep: &GpuiDep) -> Pick {
     let parsed = parse_all(releases);
     let newest = |items: &mut dyn Iterator<Item = &Parsed<'_>>| {
@@ -67,21 +101,21 @@ pub fn pick_release(releases: &Releases, dep: &GpuiDep) -> Pick {
 
     match dep {
         GpuiDep::CratesIo(req) => {
-            let Some(min) = req_minimum(req) else {
-                // `*` accepts any gpui, so the newest release matches.
-                return match newest(&mut parsed.iter()) {
-                    Some(r) => Pick::Matched(r),
-                    None => Pick::NoMatch { nearest: None },
-                };
+            let matched = match req_minimum(req) {
+                Some(min) => newest(&mut parsed.iter().filter(|p| compatible(&p.gpui, &min))),
+                None => newest(&mut parsed.iter().filter(|p| req.matches(&p.gpui))),
             };
-            if let Some(r) = newest(&mut parsed.iter().filter(|p| compatible(&p.gpui, &min))) {
+            if let Some(r) = matched {
                 return Pick::Matched(r);
             }
+            let Some(anchor) = req_anchor(req) else {
+                return Pick::NoMatch { nearest: None };
+            };
             let nearest = parsed
                 .iter()
                 .min_by(|a, b| {
-                    distance(&a.gpui, &min)
-                        .cmp(&distance(&b.gpui, &min))
+                    distance(&a.gpui, &anchor)
+                        .cmp(&distance(&b.gpui, &anchor))
                         .then_with(|| b.version.cmp(&a.version))
                 })
                 .map(|p| p.release.clone());
@@ -110,7 +144,6 @@ pub fn pick_release(releases: &Releases, dep: &GpuiDep) -> Pick {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use semver::VersionReq;
     use std::path::PathBuf;
 
     fn rel(tag: &str, version: &str, gpui: &str) -> Release {
@@ -211,6 +244,67 @@ mod tests {
             Pick::NoMatch {
                 nearest: Some(rel("c", "0.3.0", "0.5.0"))
             }
+        );
+    }
+
+    fn three_minors() -> Releases {
+        rels(vec![
+            rel("v2", "0.2.0", "0.2.0"),
+            rel("v3", "0.3.0", "0.3.0"),
+            rel("v4", "0.4.0", "0.4.0"),
+        ])
+    }
+
+    #[test]
+    fn range_matches_its_lower_bound_whatever_the_order() {
+        for r in [">=0.3, <0.4", "<0.4, >=0.3", ">=0.3.1, <=0.3.9"] {
+            assert_eq!(
+                pick_release(&three_minors(), &req(r)),
+                Pick::Matched(rel("v3", "0.3.0", "0.3.0")),
+                "{r}"
+            );
+        }
+    }
+
+    #[test]
+    fn upper_bound_alone_matches_newest_release_below_it() {
+        assert_eq!(
+            pick_release(&three_minors(), &req("<0.4")),
+            Pick::Matched(rel("v3", "0.3.0", "0.3.0"))
+        );
+        assert_eq!(
+            pick_release(&three_minors(), &req("<=0.2.5")),
+            Pick::Matched(rel("v2", "0.2.0", "0.2.0"))
+        );
+        // Nothing below the bound: nearest is measured from the bound.
+        let r = rels(vec![
+            rel("v5", "0.5.0", "0.5.0"),
+            rel("v9", "0.9.0", "0.9.0"),
+        ]);
+        assert_eq!(
+            pick_release(&r, &req("<0.4")),
+            Pick::NoMatch {
+                nearest: Some(rel("v5", "0.5.0", "0.5.0"))
+            }
+        );
+    }
+
+    #[test]
+    fn tilde_exact_and_greater_use_lowest_admitted_version() {
+        let three = three_minors();
+        let v3 = Pick::Matched(rel("v3", "0.3.0", "0.3.0"));
+        assert_eq!(pick_release(&three, &req("~0.3.2")), v3);
+        assert_eq!(pick_release(&three, &req("=0.3.1")), v3);
+        assert_eq!(pick_release(&three, &req("0.3.*")), v3);
+        // `>0.3` admits nothing in 0.3.x; the lowest version is 0.4.0.
+        assert_eq!(
+            pick_release(&three, &req(">0.3")),
+            Pick::Matched(rel("v4", "0.4.0", "0.4.0"))
+        );
+        // `>0.2.9` still admits 0.2.10, so the 0.2 release is the match.
+        assert_eq!(
+            pick_release(&three, &req(">0.2.9")),
+            Pick::Matched(rel("v2", "0.2.0", "0.2.0"))
         );
     }
 
