@@ -1,0 +1,38 @@
+crates/cli/tests/commands.rs
+  s_2e8820f7676057::t_1c2340b855ff87 50-67,558-560,615-616,619,660,1248,1281
+crates/registry/src/components/button.rs
+  s_2e8820f7676057::t_60f3b4694aecd7 394
+  s_2e8820f7676057::t_05d3277ecdb835 93,105,109-118
+  s_2e8820f7676057::t_4d07ddab252253 119,227-230,274-275,281-288,292-314,317-342,347-349,354-393,395-412,414-425
+  s_2e8820f7676057::t_a88f107f1671a5 2-4,413
+  s_2e8820f7676057::t_55c7c019ffd963 7,156-168,198-216
+  s_2e8820f7676057::t_fef1e1591a6f86 120
+registry.json
+  s_2e8820f7676057::t_1ab74c597bb420 16-30
+  s_2e8820f7676057::t_31255eeeab7255 15
+crates/registry/items/focus-ring.toml
+  s_2e8820f7676057::t_3b5dcf8f7744ac 1-5
+crates/registry/src/components/focus_ring.rs
+  s_2e8820f7676057::t_6034cc61401c1c 46-73
+  s_2e8820f7676057::t_09598a079acaab 1-45
+crates/registry/items/button.toml
+  s_2e8820f7676057::t_55c7c019ffd963 4
+crates/registry/src/components/mod.rs
+  s_2e8820f7676057::t_1ab74c597bb420 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e127b8a8871ade635281d866c035d60a804bca9b",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
