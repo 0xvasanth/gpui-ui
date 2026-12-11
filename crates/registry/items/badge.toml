@@ -1,0 +1,5 @@
+name = "badge"
+kind = "component"
+files = [{ source = "src/components/badge.rs", target = "badge.rs" }]
+registry_deps = ["theme", "focus-ring"]
+crate_deps = []

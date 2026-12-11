@@ -191,7 +191,11 @@ mod tests {
         cx.update(|_, cx| assert!(cx.direction().is_rtl()));
         let first = cx.debug_bounds("first").unwrap();
         let second = cx.debug_bounds("second").unwrap();
-        assert_eq!(first.origin.x, px(250.), "the first item starts on the right");
+        assert_eq!(
+            first.origin.x,
+            px(250.),
+            "the first item starts on the right"
+        );
         assert!(second.origin.x < first.origin.x);
 
         // init doesn't reset a direction the app already chose.

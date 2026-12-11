@@ -2,11 +2,16 @@
 
 use gpui::{AnyElement, App, Window};
 
+pub mod alert;
+pub mod aspect_ratio;
+pub mod badge;
 pub mod button;
+pub mod card;
 pub mod direction;
 pub mod icon;
 pub mod kbd;
 pub mod label;
+pub mod separator;
 
 /// Renders one gallery page.
 pub type PageFn = fn(&mut Window, &mut App) -> AnyElement;
@@ -14,9 +19,14 @@ pub type PageFn = fn(&mut Window, &mut App) -> AnyElement;
 /// Every gallery page as `(item name, title, render fn)`, sorted by title.
 #[rustfmt::skip]
 pub const PAGES: &[(&str, &str, PageFn)] = &[
+    ("alert", "Alert", alert::page),
+    ("aspect-ratio", "Aspect Ratio", aspect_ratio::page),
+    ("badge", "Badge", badge::page),
     ("button", "Button", button::page),
+    ("card", "Card", card::page),
     ("direction", "Direction", direction::page),
     ("icon", "Icon", icon::page),
     ("kbd", "Kbd", kbd::page),
     ("label", "Label", label::page),
+    ("separator", "Separator", separator::page),
 ];

@@ -1,0 +1,5 @@
+name = "aspect-ratio"
+kind = "component"
+files = [{ source = "src/components/aspect_ratio.rs", target = "aspect_ratio.rs" }]
+registry_deps = []
+crate_deps = []
