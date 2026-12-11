@@ -242,10 +242,19 @@ fn gpui_version(root: &Path) -> Result<String> {
         .and_then(|w| w.get("dependencies"))
         .and_then(|d| d.get("gpui"))
         .ok_or_else(|| anyhow!("{}: no [workspace.dependencies] gpui", path.display()))?;
-    gpui.as_str()
+    let version = gpui
+        .as_str()
         .or_else(|| gpui.get("version").and_then(|v| v.as_str()))
-        .map(str::to_string)
-        .ok_or_else(|| anyhow!("{}: gpui has no version", path.display()))
+        .ok_or_else(|| anyhow!("{}: gpui has no version", path.display()))?;
+    // registry.json records the gpui a release was tested against; the CLI
+    // reads it as a semver version and skips anything else.
+    if semver::Version::parse(version).is_err() {
+        bail!(
+            "{}: [workspace.dependencies] gpui is `{version}`; pin an exact x.y.z version (e.g. \"0.3.0\") so registry.json records the gpui this release is tested against",
+            path.display()
+        );
+    }
+    Ok(version.to_string())
 }
 
 #[cfg(test)]
@@ -278,12 +287,19 @@ crate_deps = []
     }
 
     fn repo(manifest: &str, sources: &[(&str, &str)]) -> TempDir {
+        repo_with_gpui("\"0.3.0\"", manifest, sources)
+    }
+
+    /// A repo whose `[workspace.dependencies] gpui` is the TOML value `gpui`.
+    fn repo_with_gpui(gpui: &str, manifest: &str, sources: &[(&str, &str)]) -> TempDir {
         let dir = TempDir::new().unwrap();
         let r = dir.path();
         write(
             r,
             "Cargo.toml",
-            "[workspace]\n[workspace.package]\nversion = \"0.2.0\"\n[workspace.dependencies]\ngpui = \"0.3.0\"\n",
+            &format!(
+                "[workspace]\n[workspace.package]\nversion = \"0.2.0\"\n[workspace.dependencies]\ngpui = {gpui}\n"
+            ),
         );
         write(
             r,
@@ -600,5 +616,30 @@ registry_deps = ["button"]
     fn real_registry_passes() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         generate(root).unwrap();
+    }
+
+    #[test]
+    fn gpui_must_be_an_exact_version() {
+        let sources = [
+            ("src/theme.rs", "pub fn init() {}\n"),
+            ("src/components/button.rs", ""),
+        ];
+        for gpui in [
+            "\"0.3\"",
+            "\"^0.3.0\"",
+            "{ version = \"~0.3.1\" }",
+            "\"=0.3.0\"",
+        ] {
+            let dir = repo_with_gpui(gpui, MANIFEST, &sources);
+            let e = err(generate(dir.path()));
+            assert!(
+                e.contains("[workspace.dependencies]") && e.contains("exact"),
+                "{gpui}: {e}"
+            );
+        }
+        for gpui in ["\"0.3.0\"", "{ version = \"0.3.1\", features = [] }"] {
+            let dir = repo_with_gpui(gpui, MANIFEST, &sources);
+            generate(dir.path()).unwrap_or_else(|e| panic!("{gpui}: {e:#}"));
+        }
     }
 }
