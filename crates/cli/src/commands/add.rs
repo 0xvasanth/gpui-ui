@@ -96,7 +96,13 @@ pub fn run_with(
                 .and_then(|s| s.to_str())
                 .ok_or_else(|| anyhow!("invalid target `{}` in `{}`", file.target, item.name))?;
             match modfile::insert(&text, module, item.init.as_deref()) {
-                Inserted::Updated(updated) => text = updated,
+                Inserted::Updated {
+                    text: updated,
+                    manual: missing,
+                } => {
+                    text = updated;
+                    manual.extend(missing);
+                }
                 Inserted::Unchanged => {}
                 Inserted::NoMarkers { lines } => manual.extend(lines),
             }

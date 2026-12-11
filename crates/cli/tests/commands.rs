@@ -58,7 +58,7 @@ fn names(items: &[&str]) -> Vec<String> {
 #[test]
 fn modfile_insert_is_idempotent() {
     let generated = modfile::generate();
-    let Inserted::Updated(once) = modfile::insert(&generated, "button", None) else {
+    let Inserted::Updated { text: once, .. } = modfile::insert(&generated, "button", None) else {
         panic!("first insert should update");
     };
     assert!(matches!(
@@ -70,7 +70,7 @@ fn modfile_insert_is_idempotent() {
 
 #[test]
 fn modfile_insert_adds_init_call_inside_init_fn() {
-    let Inserted::Updated(out) =
+    let Inserted::Updated { text: out, .. } =
         modfile::insert(&modfile::generate(), "theme", Some("theme::init"))
     else {
         panic!("should update");
@@ -92,7 +92,7 @@ fn modfile_insert_adds_init_call_inside_init_fn() {
 fn modfile_insert_keeps_insertion_order() {
     let mut text = modfile::generate();
     for name in ["theme", "button", "input"] {
-        if let Inserted::Updated(t) = modfile::insert(&text, name, None) {
+        if let Inserted::Updated { text: t, .. } = modfile::insert(&text, name, None) {
             text = t;
         }
     }
@@ -116,6 +116,43 @@ fn modfile_without_markers_returns_lines() {
 }
 
 #[test]
+fn modfile_missing_init_marker_only_holds_back_init_line() {
+    let user = modfile::generate().replace("    // ui:init\n", "");
+    let Inserted::Updated { text, manual } = modfile::insert(&user, "button", Some("button::init"))
+    else {
+        panic!("pub mod line should still be inserted");
+    };
+    assert!(text.contains("// ui:modules\npub mod button;\n"), "{text}");
+    assert!(!text.contains("button::init"), "{text}");
+    assert_eq!(manual, vec!["button::init(cx);".to_string()]);
+}
+
+#[test]
+fn modfile_missing_modules_marker_only_holds_back_mod_line() {
+    let user = modfile::generate().replace("// ui:modules\n", "");
+    let Inserted::Updated { text, manual } = modfile::insert(&user, "button", Some("button::init"))
+    else {
+        panic!("init line should still be inserted");
+    };
+    assert!(
+        text.contains("    // ui:init\n    button::init(cx);\n"),
+        "{text}"
+    );
+    assert!(!text.contains("pub mod button;"), "{text}");
+    assert_eq!(manual, vec!["pub mod button;".to_string()]);
+}
+
+#[test]
+fn modfile_both_markers_present_needs_no_manual_steps() {
+    let Inserted::Updated { manual, .. } =
+        modfile::insert(&modfile::generate(), "button", Some("button::init"))
+    else {
+        panic!("should update");
+    };
+    assert!(manual.is_empty(), "{manual:?}");
+}
+
+#[test]
 fn modfile_generate_allows_dead_code_for_whole_module() {
     // Projects rarely use every variant/builder of a copied component; the ui
     // module must not flood a fresh project with dead-code warnings.
@@ -125,7 +162,9 @@ fn modfile_generate_allows_dead_code_for_whole_module() {
         "{generated}"
     );
     // Still a valid target for inserts, and the attribute stays first.
-    let Inserted::Updated(out) = modfile::insert(&generated, "theme", Some("theme::init")) else {
+    let Inserted::Updated { text: out, .. } =
+        modfile::insert(&generated, "theme", Some("theme::init"))
+    else {
         panic!("should update");
     };
     assert!(out.starts_with("#![allow(dead_code)]\n"), "{out}");
@@ -376,6 +415,32 @@ fn add_with_markers_removed_reports_manual_lines() {
 }
 
 #[test]
+fn add_with_only_init_marker_removed_still_inserts_mod_line() {
+    let dir = init_project();
+    let modrs = dir.path().join("src/ui/mod.rs");
+    let without_init_marker = read(dir.path(), "src/ui/mod.rs").replace("    // ui:init\n", "");
+    assert!(without_init_marker.contains("// ui:modules"));
+    fs::write(&modrs, &without_init_marker).unwrap();
+
+    // Give button an init so both markers are needed.
+    let source = EditedSource::new(|r| item_mut(r, "button").init = Some("button::init".into()));
+    let config = Config::load(dir.path()).unwrap();
+    let report = add::run_with(dir.path(), &config, &source, &names(&["button"]), false).unwrap();
+
+    let after = read(dir.path(), "src/ui/mod.rs");
+    assert!(
+        after.contains("pub mod theme;\npub mod button;\n"),
+        "{after}"
+    );
+    assert!(!after.contains("button::init"), "{after}");
+    assert!(report.written.contains(&PathBuf::from("src/ui/mod.rs")));
+    assert_eq!(
+        report.manual_steps,
+        vec!["Add `button::init(cx);` to src/ui/mod.rs".to_string()]
+    );
+}
+
+#[test]
 fn add_without_mod_rs_generates_it() {
     let dir = init_project();
     fs::remove_file(dir.path().join("src/ui/mod.rs")).unwrap();
@@ -476,7 +541,8 @@ fn list_returns_items_in_registry_order() {
 #[test]
 fn modfile_init_insert_stays_out_of_user_calls() {
     let user = "// ui:modules\npub mod theme;\n\npub fn init(cx: &mut gpui::App) {\n    // ui:init\n    theme::init(cx);\n    cx.observe(foo,\n        move |a, b| {}\n    );\n}\n";
-    let Inserted::Updated(out) = modfile::insert(user, "button", Some("button::init")) else {
+    let Inserted::Updated { text: out, .. } = modfile::insert(user, "button", Some("button::init"))
+    else {
         panic!("should update");
     };
     assert!(
@@ -489,7 +555,7 @@ fn modfile_init_insert_stays_out_of_user_calls() {
 fn modfile_modules_insert_without_blank_line_before_fn() {
     let user =
         "// ui:modules\npub mod theme;\npub fn init(cx: &mut gpui::App) {\n    // ui:init\n}\n";
-    let Inserted::Updated(out) = modfile::insert(user, "button", None) else {
+    let Inserted::Updated { text: out, .. } = modfile::insert(user, "button", None) else {
         panic!("should update");
     };
     assert!(

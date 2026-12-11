@@ -35,18 +35,21 @@ pub fn generate() -> String {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Inserted {
-    Updated(String),
+    /// At least one line was inserted. `manual` holds the lines whose marker
+    /// is missing, which must be added by hand.
+    Updated { text: String, manual: Vec<String> },
     /// Every line was already present.
     Unchanged,
-    /// A needed marker is missing; these lines must be added by hand.
-    NoMarkers {
-        lines: Vec<String>,
-    },
+    /// No line could be inserted (their markers are missing); these lines
+    /// must be added by hand.
+    NoMarkers { lines: Vec<String> },
 }
 
 /// Adds `pub mod <module>;` after the modules marker and, when `init` is
 /// given, `<init>(cx);` after the init marker. Lines already present (anywhere
-/// in the file, ignoring a trailing `//` comment) are not added again.
+/// in the file, ignoring a trailing `//` comment) are not added again. Each
+/// line only needs its own marker: a line whose marker is missing is handed
+/// back, and the other is still inserted.
 pub fn insert(modrs: &str, module: &str, init: Option<&str>) -> Inserted {
     let mut wanted = vec![(format!("pub mod {module};"), modules_marker())];
     if let Some(init) = init {
@@ -62,17 +65,16 @@ pub fn insert(modrs: &str, module: &str, init: Option<&str>) -> Inserted {
 
     let find_marker =
         |lines: &[String], marker: &str| lines.iter().position(|l| l.trim() == marker);
-    if wanted
-        .iter()
-        .any(|(_, marker)| find_marker(&lines, marker).is_none())
-    {
-        return Inserted::NoMarkers {
-            lines: wanted.into_iter().map(|(line, _)| line).collect(),
-        };
+    let (wanted, manual): (Vec<_>, Vec<_>) = wanted
+        .into_iter()
+        .partition(|(_, marker)| find_marker(&lines, marker).is_some());
+    let manual: Vec<String> = manual.into_iter().map(|(line, _)| line).collect();
+    if wanted.is_empty() {
+        return Inserted::NoMarkers { lines: manual };
     }
 
     for (line, marker) in wanted {
-        let at = find_marker(&lines, &marker).expect("checked above");
+        let at = find_marker(&lines, &marker).expect("partitioned above");
         let indent: String = lines[at]
             .chars()
             .take_while(|c| c.is_whitespace())
@@ -101,7 +103,7 @@ pub fn insert(modrs: &str, module: &str, init: Option<&str>) -> Inserted {
     if modrs.ends_with('\n') || modrs.is_empty() {
         out.push('\n');
     }
-    Inserted::Updated(out)
+    Inserted::Updated { text: out, manual }
 }
 
 /// The line's code: trimmed, with any trailing `//` comment dropped.
