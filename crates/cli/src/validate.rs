@@ -1,7 +1,8 @@
 //! Checks on strings that end up as file names or Rust code.
 //!
-//! Registry data may be remote, and item names, targets and init paths are
-//! written into the user's project. The xtask runs [`validate_registry`] when
+//! Registry data may be remote: item names, targets and init paths are
+//! written into the user's project, and file sources are joined onto the
+//! registry checkout or URL. The xtask runs [`validate_registry`] when
 //! generating `registry.json`; the CLI runs it again before `add` or `diff`
 //! fetch or write anything.
 
@@ -61,7 +62,21 @@ pub fn is_version_req(s: &str) -> bool {
         && semver::VersionReq::parse(s).is_ok()
 }
 
+/// A registry file's `source`: a non-empty relative path made only of plain
+/// components (no `.`, `..`, root or prefix), without `?`, `#`, `\` or `%`.
+/// It is joined onto the registry checkout or into a URL, so it must not be
+/// able to point outside the registry or change the URL's meaning.
+pub fn is_source_path(s: &str) -> bool {
+    use std::path::{Component, Path};
+    !s.is_empty()
+        && !s.contains(['?', '#', '\\', '%'])
+        && Path::new(s)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)))
+}
+
 /// Fails, naming the item, unless every item has a valid name, every file
+/// source is a plain relative path (see [`is_source_path`]), every file
 /// target is a distinct `<ident>.rs` (not `mod.rs`) directly in the ui dir,
 /// every init function is a Rust path, and every crate dependency has a
 /// valid crate name and version requirement (they are printed as
@@ -76,6 +91,12 @@ pub fn validate_registry(registry: &Registry) -> anyhow::Result<()> {
             );
         }
         for file in &item.files {
+            if !is_source_path(&file.source) {
+                bail!(
+                    "registry item `{name}` has invalid source `{}`; a source must be a relative path inside the registry, without `..`, `.`, a leading `/`, or any of `?`, `#`, `\\`, `%`",
+                    file.source
+                );
+            }
             let target = file.target.as_str();
             let stem = target.strip_suffix(".rs");
             if stem == Some("mod") {
@@ -180,6 +201,53 @@ mod tests {
                 init: None,
             }],
         }
+    }
+
+    fn registry_with_source(source: &str) -> Registry {
+        let mut registry = registry_with_dep("smallvec", "1");
+        registry.items[0].files[0].source = source.into();
+        registry
+    }
+
+    #[test]
+    fn unsafe_file_sources_are_rejected() {
+        for bad in [
+            "",
+            "../outside.rs",
+            "src/../../outside.rs",
+            "src/components/..",
+            "./src/chart.rs",
+            "/etc/passwd",
+            "/src/chart.rs",
+            "src/chart.rs?raw=1",
+            "src/chart.rs#frag",
+            "src\\chart.rs",
+            "src/%2e%2e/chart.rs",
+        ] {
+            let e = validate_registry(&registry_with_source(bad))
+                .expect_err(&format!("{bad:?} should be rejected"));
+            let msg = format!("{e:#}");
+            assert!(
+                msg.contains("chart") && msg.contains("source"),
+                "{bad:?}: {msg}"
+            );
+        }
+    }
+
+    #[test]
+    fn plain_relative_file_sources_pass() {
+        for ok in ["src/components/chart.rs", "chart.rs", "a/b-c/d_e.rs"] {
+            validate_registry(&registry_with_source(ok)).unwrap_or_else(|e| panic!("{ok}: {e:#}"));
+        }
+    }
+
+    #[test]
+    fn real_registry_passes() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let json = std::fs::read_to_string(root.join("registry.json")).unwrap();
+        let registry: Registry = serde_json::from_str(&json).unwrap();
+        assert!(!registry.items.is_empty());
+        validate_registry(&registry).unwrap();
     }
 
     #[test]
