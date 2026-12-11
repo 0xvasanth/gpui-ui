@@ -108,6 +108,22 @@
       "init": "direction::init"
     },
     {
+      "name": "empty",
+      "kind": "component",
+      "files": [
+        {
+          "source": "crates/registry/src/components/empty.rs",
+          "target": "empty.rs"
+        }
+      ],
+      "registry_deps": [
+        "theme",
+        "icon"
+      ],
+      "crate_deps": [],
+      "init": null
+    },
+    {
       "name": "focus-ring",
       "kind": "util",
       "files": [
@@ -132,6 +148,24 @@
         }
       ],
       "registry_deps": [],
+      "crate_deps": [],
+      "init": null
+    },
+    {
+      "name": "item",
+      "kind": "component",
+      "files": [
+        {
+          "source": "crates/registry/src/components/item.rs",
+          "target": "item.rs"
+        }
+      ],
+      "registry_deps": [
+        "theme",
+        "focus-ring",
+        "icon",
+        "separator"
+      ],
       "crate_deps": [],
       "init": null
     },

@@ -9,7 +9,9 @@ pub mod badge;
 pub mod button;
 pub mod card;
 pub mod direction;
+pub mod empty;
 pub mod icon;
+pub mod item;
 pub mod kbd;
 pub mod label;
 pub mod progress;
@@ -31,7 +33,9 @@ pub const PAGES: &[(&str, &str, PageFn)] = &[
     ("button", "Button", button::page),
     ("card", "Card", card::page),
     ("direction", "Direction", direction::page),
+    ("empty", "Empty", empty::page),
     ("icon", "Icon", icon::page),
+    ("item", "Item", item::page),
     ("kbd", "Kbd", kbd::page),
     ("label", "Label", label::page),
     ("progress", "Progress", progress::page),

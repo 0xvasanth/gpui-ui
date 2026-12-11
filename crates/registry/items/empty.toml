@@ -1,0 +1,5 @@
+name = "empty"
+kind = "component"
+files = [{ source = "src/components/empty.rs", target = "empty.rs" }]
+registry_deps = ["theme", "icon"]
+crate_deps = []
