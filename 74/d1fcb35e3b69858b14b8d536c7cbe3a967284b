@@ -1,0 +1,33 @@
+crates/cli/src/commands/mod.rs
+  s_2e8820f7676057::t_743eec3ccda1c4 4
+crates/cli/src/commands/diff.rs
+  s_2e8820f7676057::t_743eec3ccda1c4 52
+  s_2e8820f7676057::t_e63d80edbb856c 1-51,53-108
+crates/cli/src/main.rs
+  s_2e8820f7676057::t_e63d80edbb856c 5,48-55,105-108,118-140
+  s_2e8820f7676057::t_a18a173ed6956c 141-142
+crates/cli/Cargo.toml
+  s_2e8820f7676057::t_e63d80edbb856c 21
+crates/cli/tests/commands.rs
+  s_2e8820f7676057::t_743eec3ccda1c4 723,742-745,760-764,788-795
+  s_2e8820f7676057::t_e63d80edbb856c 661-716,718-719,726,728-730,735-741,746-759,765-787,796-797
+  s_2e8820f7676057::t_353a8289e4d51c 717,720-722,724-725,727,731-734
+Cargo.lock
+  s_2e8820f7676057::t_943d473a2767cd 347-356,531,2982-2990
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "74d1fcb35e3b69858b14b8d536c7cbe3a967284b",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
