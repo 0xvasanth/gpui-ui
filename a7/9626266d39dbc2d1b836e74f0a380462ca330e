@@ -1,0 +1,22 @@
+crates/registry/src/components/button_group.rs
+  s_2e8820f7676057::t_925262c70eec24 27,32,338-341
+  s_2e8820f7676057::t_83239f5e9d79cb 412-426
+  s_2e8820f7676057::t_f312475bd1dc0e 82-97
+  s_2e8820f7676057::t_288ac7ea4fd46c 25-26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a79626266d39dbc2d1b836e74f0a380462ca330e",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
