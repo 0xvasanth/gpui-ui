@@ -1,0 +1,36 @@
+crates/registry/items/accordion.toml
+  s_2e8820f7676057::t_7d7f6987b0539d 1-6
+crates/gallery/src/pages/accordion.rs
+  s_2e8820f7676057::t_26cc7912d25b91 1-5,7-42,44-139
+  s_2e8820f7676057::t_de4292ef318a3f 6,43
+crates/registry/src/components/accordion.rs
+  s_2e8820f7676057::t_7b8acc4fd61dc2 1-450,452-460,462-477,487-499,501-540,542-603,616-617
+  s_2e8820f7676057::t_81480425384187 604-607
+  s_2e8820f7676057::t_9dd300d543fd11 541
+  s_2e8820f7676057::t_e988682e95e5a4 451,461,478-486,500,608-615
+  s_2e8820f7676057::t_cf6ee0739741bc 618-624
+crates/gallery/src/pages/mod.rs
+  s_2e8820f7676057::t_3a05aa5f6e6eb7 5,18
+crates/registry/src/components/mod.rs
+  s_2e8820f7676057::t_e208d1747c46bf 3
+crates/registry/src/init.rs
+  s_2e8820f7676057::t_6e354bddf71abf 8
+registry.json
+  s_2e8820f7676057::t_0206f93d117524 6-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f6288cef121e8aa2d5dc628ea34832a39781f776",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
