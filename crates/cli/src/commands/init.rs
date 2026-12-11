@@ -4,7 +4,9 @@ use anyhow::{Context, bail};
 
 use super::{Report, add, ensure_contained, normalize, relative};
 use crate::config::Config;
-use crate::consts::{CONFIG_FILE, DEFAULT_PATH, DEFAULT_REGISTRY_URL, TOOL_NAME};
+use crate::consts::{
+    CONFIG_FILE, DEFAULT_PATH, DEFAULT_REGISTRY_URL, TOOL_NAME, default_registry_is_placeholder,
+};
 use crate::output::shell_word;
 use crate::project::{GpuiDep, detect};
 use crate::schema::Releases;
@@ -53,6 +55,11 @@ pub fn run_with(
         force,
         nearest,
     } = *options;
+    if registry == DEFAULT_REGISTRY_URL && default_registry_is_placeholder() {
+        bail!(
+            "No default registry is configured in this build yet; pass `--registry <url-or-path>`."
+        );
+    }
     let (path, module) = locate(path, module)?;
     let project = detect(dir)?;
     ensure_no_module_file(&project.root, &path)?;

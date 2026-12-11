@@ -1867,3 +1867,70 @@ fn init_reports_conflicting_ui_toml_before_release_problems() {
     assert!(!msg.contains("no registry release matches"), "{msg}");
     assert_eq!(read(dir.path(), "ui.toml"), config_before);
 }
+
+/// Real registry; counts every call.
+struct CountingSource {
+    inner: DirSource,
+    calls: Cell<usize>,
+}
+
+impl Source for CountingSource {
+    fn releases(&self) -> Result<Releases> {
+        self.calls.set(self.calls.get() + 1);
+        self.inner.releases()
+    }
+    fn registry(&self, tag: &str) -> Result<Registry> {
+        self.calls.set(self.calls.get() + 1);
+        self.inner.registry(tag)
+    }
+    fn file(&self, tag: &str, path: &str) -> Result<String> {
+        self.calls.set(self.calls.get() + 1);
+        self.inner.file(tag, path)
+    }
+}
+
+#[test]
+fn init_with_placeholder_default_registry_fails_without_fetching() {
+    assert!(
+        cli::consts::default_registry_is_placeholder(),
+        "DEFAULT_REGISTRY_URL is real now: drop this test (it covers the placeholder build)"
+    );
+    let dir = project();
+    let source = CountingSource {
+        inner: DirSource { root: repo_root() },
+        calls: Cell::new(0),
+    };
+    for options in [
+        Options::default(),
+        Options {
+            registry_version: Some("local"),
+            ..Options::default()
+        },
+    ] {
+        let err = init::run_with(
+            dir.path(),
+            cli::consts::DEFAULT_REGISTRY_URL,
+            &source,
+            Path::new("src/ui"),
+            &options,
+        )
+        .unwrap_err();
+        assert_eq!(
+            format!("{err:#}"),
+            "No default registry is configured in this build yet; pass `--registry <url-or-path>`."
+        );
+    }
+    assert_eq!(source.calls.get(), 0, "no registry request");
+    assert!(!dir.path().join("ui.toml").exists());
+    assert!(!dir.path().join("src").exists());
+
+    // An explicit registry still works.
+    init::run_with(
+        dir.path(),
+        &registry_arg(),
+        &source,
+        Path::new("src/ui"),
+        &Options::default(),
+    )
+    .unwrap();
+}
