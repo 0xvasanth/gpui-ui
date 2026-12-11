@@ -186,9 +186,19 @@ impl RenderOnce for Typography {
     }
 }
 
-/// The family for inline code. Menlo ships with macOS; change it to your
-/// app's monospace font on other platforms.
-pub const MONOSPACE: &str = "Menlo";
+/// The family for inline code: a monospace font that ships with each
+/// platform. GPUI 0.3 has no generic "monospace" family for text, so it is
+/// picked per OS; change it to use your app's own code font.
+pub const MONOSPACE: &str = monospace_for(std::env::consts::OS);
+
+/// The bundled monospace family on `os` (a `std::env::consts::OS` value).
+pub const fn monospace_for(os: &str) -> &'static str {
+    match os.as_bytes() {
+        b"macos" | b"ios" => "Menlo",
+        b"windows" => "Consolas",
+        _ => "DejaVu Sans Mono",
+    }
+}
 
 /// A bulleted list (shadcn's `list`: `my-6 ml-6 list-disc [&>li]:mt-2`).
 #[derive(IntoElement)]
@@ -259,6 +269,15 @@ mod tests {
                 assert_eq!(color, t.colors.foreground, "{style:?}");
             }
         }
+    }
+
+    #[test]
+    fn inline_code_uses_a_font_each_platform_ships() {
+        assert_eq!(monospace_for("macos"), "Menlo");
+        assert_eq!(monospace_for("windows"), "Consolas");
+        assert_eq!(monospace_for("linux"), "DejaVu Sans Mono");
+        assert_eq!(monospace_for("freebsd"), "DejaVu Sans Mono");
+        assert_eq!(MONOSPACE, monospace_for(std::env::consts::OS));
     }
 
     #[test]
