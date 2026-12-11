@@ -3,8 +3,9 @@
 //! `Breadcrumb` is the list (shadcn's `Breadcrumb` + `BreadcrumbList`).
 //! Put in it, in reading order: `BreadcrumbLink`s to earlier pages,
 //! `BreadcrumbSeparator`s between them, an optional `BreadcrumbEllipsis`
-//! for collapsed levels, and the `BreadcrumbPage` you are on. Links take
-//! keyboard focus (Tab, then Enter or Space); the current page doesn't.
+//! for collapsed levels, and the `BreadcrumbPage` you are on. Links with
+//! `on_click` take keyboard focus (Tab, then Enter or Space); a link
+//! without one is plain text, and the current page is never focusable.
 //!
 //! It follows `cx.direction()`: in RTL the trail starts on the right and
 //! the separator chevrons point left. Tab order stays the reading order.
@@ -96,26 +97,25 @@ impl BreadcrumbLink {
 
 impl RenderOnce for BreadcrumbLink {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let link = div()
+            .id(self.id.clone())
+            .rounded(cx.theme().radius_sm)
+            .child(self.label);
+        // A link with nowhere to go is plain text: no focus, no hover.
+        let Some(handler) = self.on_click else {
+            return link;
+        };
         let focus = window
-            .use_keyed_state(self.id.clone(), cx, |_, cx| {
-                cx.focus_handle().tab_stop(true)
-            })
+            .use_keyed_state(self.id, cx, |_, cx| cx.focus_handle().tab_stop(true))
             .read(cx)
             .clone();
         let theme = cx.theme();
         let hover = theme.colors.foreground;
-        let mut link = div()
-            .id(self.id)
-            .track_focus(&focus)
+        link.track_focus(&focus)
             .focus_ring(theme)
-            .rounded(theme.radius_sm)
             .cursor_pointer()
             .hover(move |s| s.text_color(hover))
-            .child(self.label);
-        if let Some(handler) = self.on_click {
-            link = link.on_click(handler);
-        }
-        link
+            .on_click(handler)
     }
 }
 
@@ -269,6 +269,9 @@ mod tests {
                     .child(BreadcrumbSeparator::new())
                     .child(BreadcrumbEllipsis::new().on_click("more", log("more")))
                     .child(BreadcrumbSeparator::new())
+                    // No on_click: plain text, not a tab stop.
+                    .child(BreadcrumbLink::new("inert", "Docs"))
+                    .child(BreadcrumbSeparator::new())
                     .child(BreadcrumbPage::new("Current")),
             )
         }
@@ -344,5 +347,20 @@ mod tests {
             press(&mut cx, "enter");
             assert_eq!(*log.borrow(), ["home", "more", "home"], "{direction:?}");
         }
+    }
+
+    #[gpui::test]
+    async fn a_link_without_a_handler_is_not_a_tab_stop(cx: &mut TestAppContext) {
+        let (mut cx, _) = open(cx, Direction::Ltr).await;
+        let mut stops = Vec::new();
+        for _ in 0..4 {
+            tab(&mut cx);
+            stops.push(cx.update(|window, cx| window.focused(cx)).unwrap());
+        }
+        // Home, the ellipsis, then straight back to Home: "Docs" (no
+        // on_click) and the current page are skipped.
+        assert_ne!(stops[0], stops[1]);
+        assert_eq!(stops[2], stops[0]);
+        assert_eq!(stops[3], stops[1]);
     }
 }
