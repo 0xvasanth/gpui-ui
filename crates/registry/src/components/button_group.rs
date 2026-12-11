@@ -22,14 +22,14 @@
 //! ```
 
 use gpui::{
-    AnyElement, App, ClickEvent, Corners, ElementId, FocusHandle, FontWeight, InteractiveElement,
-    IntoElement, ParentElement, Pixels, RenderOnce, SharedString, StatefulInteractiveElement,
-    Styled, Window, div, px,
+    AnyElement, App, BoxShadow, ClickEvent, Corners, ElementId, FocusHandle, FontWeight,
+    InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, SharedString,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, div, point, px,
 };
 
 use crate::components::button::{ButtonSize, ButtonVariant};
 use crate::components::direction::{ActiveDirection, Direction, DirectionalRow};
-use crate::components::focus_ring::FocusRing;
+use crate::components::focus_ring::RING_WIDTH;
 use crate::components::separator::Orientation;
 use crate::theme::ActiveTheme;
 
@@ -77,6 +77,22 @@ pub fn drops_leading_border(
         Orientation::Horizontal => direction.visual_index(index, len) > 0,
         Orientation::Vertical => index > 0,
     }
+}
+
+/// The focus ring for a segment. Segments sit flush and GPUI paints later
+/// siblings on top, so the usual outside ring would be covered by the next
+/// segment. This one is drawn inside the segment's edge instead (an inset
+/// shadow of the same width and color), so it always shows in full.
+pub fn inset_ring_style(style: StyleRefinement, theme: &crate::theme::Theme) -> StyleRefinement {
+    style
+        .border_color(theme.colors.ring)
+        .shadow(vec![BoxShadow {
+            color: theme.colors.ring.opacity(0.5),
+            offset: point(px(0.), px(0.)),
+            blur_radius: px(0.),
+            spread_radius: RING_WIDTH,
+            inset: true,
+        }])
 }
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -319,7 +335,10 @@ fn render_button(
             let hover_bg = colors.hover_bg;
             let mut el = base
                 .track_focus(&handle)
-                .focus_ring(theme)
+                .focus_visible({
+                    let theme = theme.clone();
+                    move |s| inset_ring_style(s, &theme)
+                })
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg));
             if let Some(handler) = button.on_click {
@@ -388,6 +407,21 @@ mod tests {
         // RTL: the last logical segment is leftmost and keeps its left edge.
         assert_eq!(drops(Horizontal, Rtl), [true, true, false]);
         assert_eq!(drops(Vertical, Rtl), [false, true, true]);
+    }
+
+    #[test]
+    fn segment_ring_is_drawn_inside_so_neighbours_cannot_cover_it() {
+        for theme in [crate::theme::Theme::light(), crate::theme::Theme::dark()] {
+            let style = inset_ring_style(StyleRefinement::default(), &theme);
+            assert_eq!(style.border_color, Some(theme.colors.ring));
+            let shadows = style.box_shadow.unwrap();
+            assert_eq!(shadows.len(), 1);
+            let ring = &shadows[0];
+            assert!(ring.inset, "inside the segment's own bounds");
+            assert_eq!(ring.spread_radius, RING_WIDTH, "same width as other rings");
+            assert_eq!(ring.color, theme.colors.ring.opacity(0.5));
+            assert_eq!(ring.blur_radius, px(0.));
+        }
     }
 
     type Log = Rc<RefCell<Vec<&'static str>>>;

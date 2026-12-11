@@ -84,7 +84,9 @@ pub fn page(window: &mut Window, cx: &mut App) -> AnyElement {
                         })
                     },
                 )
-                .child(ItemMedia::new().child(Avatar::new().name(person)))
+                .child(ItemMedia::new().child(
+                    Avatar::new(SharedString::from(format!("item-avatar-{i}"))).name(person),
+                ))
                 .child(
                     ItemContent::new()
                         .child(

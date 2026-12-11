@@ -45,7 +45,11 @@ pub fn page(_window: &mut Window, cx: &mut App) -> AnyElement {
         .child(
             EmptyHeader::new()
                 .child(
-                    EmptyMedia::new().child(Avatar::new().name("Leo Rivera").size(AvatarSize::Lg)),
+                    EmptyMedia::new().child(
+                        Avatar::new("empty-user")
+                            .name("Leo Rivera")
+                            .size(AvatarSize::Lg),
+                    ),
                 )
                 .child(EmptyTitle::new("User Offline"))
                 .child(EmptyDescription::new(
