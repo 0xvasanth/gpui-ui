@@ -82,6 +82,25 @@
       "init": null
     },
     {
+      "name": "button-group",
+      "kind": "component",
+      "files": [
+        {
+          "source": "crates/registry/src/components/button_group.rs",
+          "target": "button_group.rs"
+        }
+      ],
+      "registry_deps": [
+        "theme",
+        "focus-ring",
+        "button",
+        "direction",
+        "separator"
+      ],
+      "crate_deps": [],
+      "init": null
+    },
+    {
       "name": "button",
       "kind": "component",
       "files": [

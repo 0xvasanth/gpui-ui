@@ -1,0 +1,5 @@
+name = "button-group"
+kind = "component"
+files = [{ source = "src/components/button_group.rs", target = "button_group.rs" }]
+registry_deps = ["theme", "focus-ring", "button", "direction", "separator"]
+crate_deps = []
