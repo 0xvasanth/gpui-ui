@@ -3,6 +3,7 @@
 use gpui::{AnyElement, App, Window};
 
 pub mod button;
+pub mod direction;
 pub mod icon;
 pub mod kbd;
 pub mod label;
@@ -14,6 +15,7 @@ pub type PageFn = fn(&mut Window, &mut App) -> AnyElement;
 #[rustfmt::skip]
 pub const PAGES: &[(&str, &str, PageFn)] = &[
     ("button", "Button", button::page),
+    ("direction", "Direction", direction::page),
     ("icon", "Icon", icon::page),
     ("kbd", "Kbd", kbd::page),
     ("label", "Label", label::page),

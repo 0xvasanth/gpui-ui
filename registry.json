@@ -20,6 +20,19 @@
       "init": null
     },
     {
+      "name": "direction",
+      "kind": "component",
+      "files": [
+        {
+          "source": "crates/registry/src/components/direction.rs",
+          "target": "direction.rs"
+        }
+      ],
+      "registry_deps": [],
+      "crate_deps": [],
+      "init": "direction::init"
+    },
+    {
       "name": "focus-ring",
       "kind": "util",
       "files": [
