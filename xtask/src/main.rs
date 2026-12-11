@@ -3,6 +3,8 @@ mod generate;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use cli::consts::DEFAULT_REGISTRY_URL;
+use cli::schema::Releases;
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -22,8 +24,59 @@ fn main() -> Result<()> {
             };
             registry(&repo_root(), check)
         }
-        _ => bail!("usage: cargo xtask registry [--check]"),
+        Some("release-check") if args.len() == 1 => release_check(&repo_root()),
+        Some("--help" | "-h" | "help") => {
+            print!("{USAGE}");
+            Ok(())
+        }
+        _ => bail!("{USAGE}"),
     }
+}
+
+const USAGE: &str = "\
+usage: cargo xtask <command>
+
+commands:
+  registry [--check]  Regenerate registry.json from crates/registry
+                      (--check: fail if it is out of date instead).
+  release-check       Fail, listing every reason, unless a release can be
+                      published: DEFAULT_REGISTRY_URL must not be the
+                      OWNER/REPO placeholder and releases.json must list at
+                      least one release. Not part of CI; run it from the
+                      release workflow.
+";
+
+/// Why the repo at `root` is not ready to publish a release, given the
+/// CLI's default registry URL. Empty when it is ready.
+fn release_problems(root: &Path, default_registry: &str) -> Result<Vec<String>> {
+    let mut problems = Vec::new();
+    if default_registry.contains("OWNER/REPO") {
+        problems.push(format!(
+            "DEFAULT_REGISTRY_URL in crates/cli/src/consts.rs is still the placeholder `{default_registry}`; set the real registry URL"
+        ));
+    }
+    let path = root.join("releases.json");
+    let text =
+        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let releases: Releases =
+        serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+    if releases.releases.is_empty() {
+        problems
+            .push("releases.json lists no releases; add the release being published".to_string());
+    }
+    Ok(problems)
+}
+
+/// `cargo xtask release-check`: fails, listing every reason, unless the
+/// repo is ready to publish a release.
+fn release_check(root: &Path) -> Result<()> {
+    let problems = release_problems(root, DEFAULT_REGISTRY_URL)?;
+    if !problems.is_empty() {
+        let list: Vec<String> = problems.iter().map(|p| format!("  - {p}")).collect();
+        bail!("not ready to release:\n{}", list.join("\n"));
+    }
+    println!("ready to release");
+    Ok(())
 }
 
 fn registry(root: &Path, check: bool) -> Result<()> {
@@ -48,6 +101,61 @@ fn registry(root: &Path, check: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
+
+    use super::release_problems;
+
+    fn repo_with_releases(releases_json: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("releases.json"), releases_json).unwrap();
+        dir
+    }
+
+    const ONE_RELEASE: &str =
+        r#"{"schema": 1, "releases": [{"tag": "v0.1.0", "version": "0.1.0", "gpui": "0.3.0"}]}"#;
+
+    #[test]
+    fn release_check_flags_placeholder_registry_url() {
+        let dir = repo_with_releases(ONE_RELEASE);
+        let problems =
+            release_problems(dir.path(), "https://raw.githubusercontent.com/OWNER/REPO").unwrap();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains("DEFAULT_REGISTRY_URL") && problems[0].contains("OWNER/REPO"),
+            "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn release_check_flags_empty_releases() {
+        let dir = repo_with_releases(r#"{"schema": 1, "releases": []}"#);
+        let problems =
+            release_problems(dir.path(), "https://raw.githubusercontent.com/acme/ui").unwrap();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains("releases.json") && problems[0].contains("no releases"),
+            "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn release_check_lists_every_problem_and_passes_when_ready() {
+        let dir = repo_with_releases(r#"{"schema": 1, "releases": []}"#);
+        let problems =
+            release_problems(dir.path(), "https://raw.githubusercontent.com/OWNER/REPO").unwrap();
+        assert_eq!(problems.len(), 2, "{problems:?}");
+
+        let dir = repo_with_releases(ONE_RELEASE);
+        let problems =
+            release_problems(dir.path(), "https://raw.githubusercontent.com/acme/ui").unwrap();
+        assert!(problems.is_empty(), "{problems:?}");
+    }
+
+    #[test]
+    fn release_check_reports_unreadable_releases_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = release_problems(dir.path(), "https://x/acme/ui").unwrap_err();
+        assert!(format!("{err:#}").contains("releases.json"), "{err:#}");
+    }
 
     /// Workspace crates (lockfile packages without a `source`) must all use
     /// the same major of `toml`, so manifests are parsed one way everywhere.
