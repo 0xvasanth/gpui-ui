@@ -167,6 +167,9 @@ impl RenderOnce for Alert {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::{
+        AppContext, Context, InteractiveElement, Render, TestAppContext, VisualTestContext,
+    };
 
     #[test]
     fn destructive_tints_text_but_keeps_the_card_surface() {
@@ -184,5 +187,57 @@ mod tests {
             );
             assert_eq!(destructive.border, c.border);
         }
+    }
+
+    struct View;
+
+    impl Render for View {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let probe = |name: &'static str| div().debug_selector(move || name.into()).h(px(10.));
+            div()
+                .flex()
+                .flex_col()
+                .w(px(400.))
+                .child(
+                    div().debug_selector(|| "with-icon".into()).child(
+                        Alert::new()
+                            .icon(IconName::Check)
+                            .title("Title")
+                            .description("Description")
+                            .child(probe("icon-first"))
+                            .child(probe("icon-second")),
+                    ),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "no-icon".into())
+                        .child(Alert::new().title("Title").child(probe("plain-first"))),
+                )
+        }
+    }
+
+    #[gpui::test]
+    async fn text_lines_up_past_the_icon_column(cx: &mut TestAppContext) {
+        cx.update(crate::theme::init);
+        let window = cx
+            .update(|cx| cx.open_window(Default::default(), |_, cx| cx.new(|_| View)))
+            .await
+            .unwrap();
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.run_until_parked();
+
+        // 1px border + 16px padding.
+        let inset = px(17.);
+        let with_icon = cx.debug_bounds("with-icon").unwrap();
+        let first = cx.debug_bounds("icon-first").unwrap();
+        let second = cx.debug_bounds("icon-second").unwrap();
+        assert_eq!(first.left(), with_icon.left() + inset + px(ICON_COLUMN));
+        assert_eq!(second.left(), first.left(), "children share the column");
+        assert!(second.top() >= first.bottom(), "children stack");
+        assert_eq!(first.right(), with_icon.right() - inset, "and fill it");
+
+        let no_icon = cx.debug_bounds("no-icon").unwrap();
+        let plain = cx.debug_bounds("plain-first").unwrap();
+        assert_eq!(plain.left(), no_icon.left() + inset, "no icon, no indent");
     }
 }

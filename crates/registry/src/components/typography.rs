@@ -245,6 +245,9 @@ impl RenderOnce for List {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::{
+        AppContext, Context, InteractiveElement, Render, TestAppContext, VisualTestContext,
+    };
 
     #[test]
     fn headings_step_down_in_size_and_body_sits_below_them() {
@@ -280,11 +283,66 @@ mod tests {
         assert_eq!(MONOSPACE, monospace_for(std::env::consts::OS));
     }
 
-    #[test]
-    fn line_heights_are_sane() {
-        for style in TypographyStyle::ALL {
-            let lh = style.spec().line_height;
-            assert!((1. ..=2.).contains(&lh), "{style:?}: {lh}");
+    struct View;
+
+    impl Render for View {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let probe = |name: &'static str, style: TypographyStyle| {
+                div()
+                    .debug_selector(move || name.into())
+                    .child(Typography::new(style, "Text"))
+            };
+            let item = |name: &'static str| div().debug_selector(move || name.into()).h(px(20.));
+            div()
+                .flex()
+                .flex_col()
+                .w(px(600.))
+                .child(probe("h1", TypographyStyle::H1))
+                .child(probe("h4", TypographyStyle::H4))
+                .child(probe("p", TypographyStyle::P))
+                .child(probe("small", TypographyStyle::Small))
+                .child(div().debug_selector(|| "list".into()).child(List::new([
+                    item("item-0"),
+                    item("item-1"),
+                    item("item-2"),
+                ])))
         }
+    }
+
+    #[gpui::test]
+    async fn styles_set_their_line_box_and_lists_indent_items(cx: &mut TestAppContext) {
+        cx.update(crate::theme::init);
+        let window = cx
+            .update(|cx| cx.open_window(Default::default(), |_, cx| cx.new(|_| View)))
+            .await
+            .unwrap();
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.run_until_parked();
+
+        // One line of text is size x line height tall (1rem = 16px).
+        for (name, style) in [
+            ("h1", TypographyStyle::H1),
+            ("h4", TypographyStyle::H4),
+            ("p", TypographyStyle::P),
+            ("small", TypographyStyle::Small),
+        ] {
+            let spec = style.spec();
+            let expected = 16. * spec.size * spec.line_height;
+            let height = f32::from(cx.debug_bounds(name).unwrap().size.height);
+            assert!(
+                (height - expected).abs() < 1.,
+                "{name}: {height} vs {expected}"
+            );
+        }
+
+        // Items sit past the 24px indent, the 5px bullet and the 12px gap,
+        // one under another 8px apart.
+        let list = cx.debug_bounds("list").unwrap();
+        let items = ["item-0", "item-1", "item-2"].map(|n| cx.debug_bounds(n).unwrap());
+        for item in &items {
+            assert_eq!(item.left(), list.left() + px(41.));
+        }
+        assert_eq!(items[1].top(), items[0].bottom() + px(8.));
+        assert_eq!(items[2].top(), items[1].bottom() + px(8.));
     }
 }
