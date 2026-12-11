@@ -1,0 +1,21 @@
+crates/registry/src/components/input.rs
+  s_2e8820f7676057::t_e43d9d1dfd89b0 997
+  s_2e8820f7676057::t_ddd13b3c2f6095 1533-1540,1560-1562,1596-1602
+  s_2e8820f7676057::t_4493a6bf71ad9b 2804-2849
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9366c8cc2bbfcb708fbc933d3a1a86f50ac12c00",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
