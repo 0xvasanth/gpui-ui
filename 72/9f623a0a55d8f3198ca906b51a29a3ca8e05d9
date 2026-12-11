@@ -1,0 +1,64 @@
+crates/registry/src/components/alert.rs
+  s_2e8820f7676057::t_8f383b4b9e6bc5 4-6,12-13,69-70,89-100,148-162,167-186
+  s_2e8820f7676057::t_4cac6df26c404d 1-3,7-11,14-16,19-68,71-88,101-147,163-166,187-188
+  s_2e8820f7676057::t_9aa321506b288a 17-18
+crates/registry/items/badge.toml
+  s_2e8820f7676057::t_c42bd34e9fc30e 1-5
+crates/registry/items/alert.toml
+  s_2e8820f7676057::t_4f4ec99413e915 1-5
+crates/registry/src/components/card.rs
+  s_2e8820f7676057::t_0e716290ca63e3 1-19,22-70,72-102,116-210,212-219,223-224,226-237,239-261,267,272-277
+  s_2e8820f7676057::t_3e10993bc7ed04 21,71,103-114,211,220-222,225,238
+  s_2e8820f7676057::t_9aa321506b288a 20,115,262-266,268-271
+crates/gallery/src/pages/separator.rs
+  s_2e8820f7676057::t_9aa321506b288a 19-48
+  s_2e8820f7676057::t_8f3df93fedc172 1-18,49
+crates/gallery/src/pages/badge.rs
+  s_2e8820f7676057::t_19dce80ee5e2c7 1-57
+crates/registry/items/card.toml
+  s_2e8820f7676057::t_639a5f7a40e74e 1-5
+crates/registry/items/aspect-ratio.toml
+  s_2e8820f7676057::t_2a7cccd9ba271b 1-5
+crates/gallery/src/pages/aspect_ratio.rs
+  s_2e8820f7676057::t_9aa321506b288a 24-29,37-41
+  s_2e8820f7676057::t_74ec108984cb2e 1-23,30-36,42-45
+crates/gallery/src/pages/mod.rs
+  s_2e8820f7676057::t_bf55c035d794bd 5-7,9,14,22-24,26,31
+crates/registry/src/components/mod.rs
+  s_2e8820f7676057::t_bf55c035d794bd 3-5,7,13
+crates/gallery/src/pages/card.rs
+  s_2e8820f7676057::t_9aa321506b288a 65-69,89-95,99-103
+  s_2e8820f7676057::t_460380926a034f 1-64,70-88,96-98,104-111
+crates/registry/src/components/aspect_ratio.rs
+  s_2e8820f7676057::t_9aa321506b288a 13-14,68-72
+  s_2e8820f7676057::t_08d777ca21a481 1-12,15-67,73-152
+registry.json
+  s_2e8820f7676057::t_bf55c035d794bd 6-50,67-81,151-165
+crates/registry/src/components/separator.rs
+  s_2e8820f7676057::t_73f1183b373846 1-123
+crates/registry/src/components/direction.rs
+  s_2e8820f7676057::t_9aa321506b288a 194-198
+crates/registry/src/components/badge.rs
+  s_2e8820f7676057::t_1a8874cfc26d51 1-173,178-197,201-245
+  s_2e8820f7676057::t_9aa321506b288a 174-177,198-200
+crates/gallery/src/pages/alert.rs
+  s_2e8820f7676057::t_887ee4ba902783 1-50
+crates/registry/items/separator.toml
+  s_2e8820f7676057::t_80f8171b2efa85 1-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "729f623a0a55d8f3198ca906b51a29a3ca8e05d9",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
