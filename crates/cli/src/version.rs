@@ -103,38 +103,67 @@ fn req_anchor(req: &VersionReq) -> Option<Version> {
 
 /// Whether the release tagged `tag` is published and is one [`pick_release`]
 /// would accept for `dep` (a match, or any release for a git or path
-/// dependency, since those are never matched exactly).
-pub fn is_acceptable(releases: &Releases, dep: &GpuiDep, tag: &str) -> bool {
+/// dependency, since those are never matched exactly). `locked` is the gpui
+/// version in the project's Cargo.lock, if any.
+pub fn is_acceptable(
+    releases: &Releases,
+    dep: &GpuiDep,
+    locked: Option<&Version>,
+    tag: &str,
+) -> bool {
     let parsed = parse_all(releases);
     let Some(release) = parsed.iter().find(|p| p.release.tag == tag) else {
         return false;
     };
     match dep {
-        GpuiDep::CratesIo(req) => matches_req(req, &release.gpui),
+        GpuiDep::CratesIo(req) => matches(req, locked, &release.gpui),
         GpuiDep::Git { .. } | GpuiDep::Path(_) => true,
     }
 }
 
 /// The matching rule of [`pick_release`] for one release's gpui version.
-fn matches_req(req: &VersionReq, gpui: &Version) -> bool {
-    match req_minimum(req) {
-        Some(min) => compatible(gpui, &min),
-        None => req.matches(gpui),
+fn matches(req: &VersionReq, locked: Option<&Version>, gpui: &Version) -> bool {
+    match locked {
+        Some(locked) => compatible(gpui, locked),
+        None => series_admitted(req, gpui),
     }
+}
+
+/// The compatible series a version belongs to: `(major, minor)` for 0.x,
+/// `(major, 0)` from 1.0 on.
+fn series(v: &Version) -> (u64, u64) {
+    (v.major, if v.major == 0 { v.minor } else { 0 })
+}
+
+/// Whether `req` admits some version in `gpui`'s compatible series (0.3.x
+/// for 0.3.0). The lowest such version is the series start or the
+/// requirement's own minimum, whichever is higher; the series has one iff
+/// that version is in the series and admitted.
+fn series_admitted(req: &VersionReq, gpui: &Version) -> bool {
+    let start = Version::new(gpui.major, series(gpui).1, 0);
+    let lowest = match req_minimum(req) {
+        Some(min) if min > start => min,
+        _ => start,
+    };
+    series(&lowest) == series(gpui) && req.matches(&lowest)
 }
 
 /// Picks the registry release for the user's gpui dependency.
 ///
-/// With a lower bound, a release matches when its gpui is compatible (same
-/// major, and same minor for 0.x) with the lowest version the requirement
-/// admits. That compares against the gpui the release was tested on;
-/// patch levels are ignored.
+/// Releases are matched against the gpui cargo actually builds with:
 ///
-/// Without one (`*`, `<0.4`, `<=0.3`) there is no minimum to compare
-/// against, so a release matches when its gpui satisfies the requirement
-/// itself, and the newest such release wins: for `<0.4` that is the newest
-/// release tested below 0.4, which is what cargo resolves gpui to as well.
-pub fn pick_release(releases: &Releases, dep: &GpuiDep) -> Pick {
+/// - With a Cargo.lock (`locked`), a release matches when its gpui is
+///   compatible with the locked version (same major, and same minor for
+///   0.x): a lock on 0.3.1 matches releases tested on 0.3.*.
+/// - Without one, a release matches when the requirement admits a version
+///   in the release's gpui series (`^0.3.4` admits 0.3.x, so a release
+///   tested on 0.3.0 matches; `0` and `>=0.3` admit every later 0.x).
+///
+/// Among matches, the highest gpui series wins, as cargo resolves an open
+/// requirement to the newest version it allows; then the newest release.
+/// With no match, `nearest` is measured from the locked version, or the
+/// requirement's minimum (else its first upper bound).
+pub fn pick_release(releases: &Releases, dep: &GpuiDep, locked: Option<&Version>) -> Pick {
     let parsed = parse_all(releases);
     let newest = |items: &mut dyn Iterator<Item = &Parsed<'_>>| {
         items
@@ -144,11 +173,18 @@ pub fn pick_release(releases: &Releases, dep: &GpuiDep) -> Pick {
 
     match dep {
         GpuiDep::CratesIo(req) => {
-            let matched = newest(&mut parsed.iter().filter(|p| matches_req(req, &p.gpui)));
+            let matched = parsed
+                .iter()
+                .filter(|p| matches(req, locked, &p.gpui))
+                .max_by(|a, b| {
+                    series(&a.gpui)
+                        .cmp(&series(&b.gpui))
+                        .then_with(|| a.version.cmp(&b.version))
+                });
             if let Some(r) = matched {
-                return Pick::Matched(r);
+                return Pick::Matched(r.release.clone());
             }
-            let Some(anchor) = req_anchor(req) else {
+            let Some(anchor) = locked.cloned().or_else(|| req_anchor(req)) else {
                 return Pick::NoMatch { nearest: None };
             };
             let nearest = parsed
@@ -210,7 +246,7 @@ mod tests {
             rel("v0.2.0", "0.2.0", "0.3.0"),
         ]);
         assert_eq!(
-            pick_release(&r, &req("^0.3.4")),
+            pick_release(&r, &req("^0.3.4"), None),
             Pick::Matched(rel("v0.2.0", "0.2.0", "0.3.0"))
         );
     }
@@ -222,7 +258,7 @@ mod tests {
             rel("v0.1.0", "0.1.0", "0.3.0"),
         ]);
         assert_eq!(
-            pick_release(&r, &req("^0.3.0")),
+            pick_release(&r, &req("^0.3.0"), None),
             Pick::Matched(rel("v0.2.0", "0.2.0", "0.3.0"))
         );
         let r = rels(vec![
@@ -230,7 +266,7 @@ mod tests {
             rel("v0.2.0", "0.2.0", "0.3.0"),
         ]);
         assert_eq!(
-            pick_release(&r, &req("^0.3.0")),
+            pick_release(&r, &req("^0.3.0"), None),
             Pick::Matched(rel("v0.2.0", "0.2.0", "0.3.0"))
         );
     }
@@ -242,7 +278,7 @@ mod tests {
             rel("v0.10.0", "0.10.0", "0.3.0"),
         ]);
         assert_eq!(
-            pick_release(&r, &req("^0.3.0")),
+            pick_release(&r, &req("^0.3.0"), None),
             Pick::Matched(rel("v0.10.0", "0.10.0", "0.3.0"))
         );
     }
@@ -251,7 +287,7 @@ mod tests {
     fn minor_bump_does_not_match() {
         let r = rels(vec![rel("v0.1.0", "0.1.0", "0.3.0")]);
         assert_eq!(
-            pick_release(&r, &req("^0.4.0")),
+            pick_release(&r, &req("^0.4.0"), None),
             Pick::NoMatch {
                 nearest: Some(rel("v0.1.0", "0.1.0", "0.3.0"))
             }
@@ -262,11 +298,11 @@ mod tests {
     fn major_one_same_major_matches() {
         let r = rels(vec![rel("v1.0.0", "1.0.0", "1.2.0")]);
         assert_eq!(
-            pick_release(&r, &req("^1.5.0")),
+            pick_release(&r, &req("^1.5.0"), None),
             Pick::Matched(rel("v1.0.0", "1.0.0", "1.2.0"))
         );
         assert!(matches!(
-            pick_release(&r, &req("^2.0.0")),
+            pick_release(&r, &req("^2.0.0"), None),
             Pick::NoMatch { .. }
         ));
     }
@@ -280,7 +316,7 @@ mod tests {
         ]);
         // 0.4 is one minor from both 0.3 and 0.5; tie goes to newer release (c).
         assert_eq!(
-            pick_release(&r, &req("^0.4.0")),
+            pick_release(&r, &req("^0.4.0"), None),
             Pick::NoMatch {
                 nearest: Some(rel("c", "0.3.0", "0.5.0"))
             }
@@ -296,10 +332,10 @@ mod tests {
     }
 
     #[test]
-    fn range_matches_its_lower_bound_whatever_the_order() {
+    fn bounded_range_matches_whatever_the_order() {
         for r in [">=0.3, <0.4", "<0.4, >=0.3", ">=0.3.1, <=0.3.9"] {
             assert_eq!(
-                pick_release(&three_minors(), &req(r)),
+                pick_release(&three_minors(), &req(r), None),
                 Pick::Matched(rel("v3", "0.3.0", "0.3.0")),
                 "{r}"
             );
@@ -309,11 +345,11 @@ mod tests {
     #[test]
     fn upper_bound_alone_matches_newest_release_below_it() {
         assert_eq!(
-            pick_release(&three_minors(), &req("<0.4")),
+            pick_release(&three_minors(), &req("<0.4"), None),
             Pick::Matched(rel("v3", "0.3.0", "0.3.0"))
         );
         assert_eq!(
-            pick_release(&three_minors(), &req("<=0.2.5")),
+            pick_release(&three_minors(), &req("<=0.2.5"), None),
             Pick::Matched(rel("v2", "0.2.0", "0.2.0"))
         );
         // Nothing below the bound: nearest is measured from the bound.
@@ -322,7 +358,7 @@ mod tests {
             rel("v9", "0.9.0", "0.9.0"),
         ]);
         assert_eq!(
-            pick_release(&r, &req("<0.4")),
+            pick_release(&r, &req("<0.4"), None),
             Pick::NoMatch {
                 nearest: Some(rel("v5", "0.5.0", "0.5.0"))
             }
@@ -330,38 +366,64 @@ mod tests {
     }
 
     #[test]
-    fn tilde_exact_and_greater_use_lowest_admitted_version() {
+    fn tilde_exact_and_greater_match_their_series() {
         let three = three_minors();
         let v3 = Pick::Matched(rel("v3", "0.3.0", "0.3.0"));
-        assert_eq!(pick_release(&three, &req("~0.3.2")), v3);
-        assert_eq!(pick_release(&three, &req("=0.3.1")), v3);
-        assert_eq!(pick_release(&three, &req("0.3.*")), v3);
-        // `>0.3` admits nothing in 0.3.x; the lowest version is 0.4.0.
+        assert_eq!(pick_release(&three, &req("~0.3.2"), None), v3);
+        assert_eq!(pick_release(&three, &req("=0.3.1"), None), v3);
+        assert_eq!(pick_release(&three, &req("0.3.*"), None), v3);
+        // `>0.3` admits nothing in 0.3.x but all of 0.4.x.
         assert_eq!(
-            pick_release(&three, &req(">0.3")),
+            pick_release(&three, &req(">0.3"), None),
             Pick::Matched(rel("v4", "0.4.0", "0.4.0"))
         );
-        // `>0.2.9` still admits 0.2.10, so the 0.2 release is the match.
+        // `>0.2.9` is open-ended: cargo resolves the newest 0.x, so the 0.4
+        // release (the old rule picked 0.2 from the lowest admitted 0.2.10).
         assert_eq!(
-            pick_release(&three, &req(">0.2.9")),
-            Pick::Matched(rel("v2", "0.2.0", "0.2.0"))
+            pick_release(&three, &req(">0.2.9"), None),
+            Pick::Matched(rel("v4", "0.4.0", "0.4.0"))
+        );
+        // Bounded inside a series: only that series.
+        assert_eq!(pick_release(&three, &req(">=0.3.2, <0.3.5"), None), v3);
+    }
+
+    #[test]
+    fn locked_version_decides_over_an_open_requirement() {
+        let r = rels(vec![
+            rel("r3", "0.1.0", "0.3.0"),
+            rel("r4", "0.2.0", "0.4.0"),
+        ]);
+        let locked = Version::new(0, 3, 1);
+        assert_eq!(
+            pick_release(&r, &req(">=0.3"), Some(&locked)),
+            Pick::Matched(rel("r3", "0.1.0", "0.3.0"))
+        );
+        assert!(is_acceptable(&r, &req(">=0.3"), Some(&locked), "r3"));
+        assert!(!is_acceptable(&r, &req(">=0.3"), Some(&locked), "r4"));
+        // Locked on a gpui no release targets: nearest from the lock.
+        let locked = Version::new(0, 5, 0);
+        assert_eq!(
+            pick_release(&r, &req(">=0.3"), Some(&locked)),
+            Pick::NoMatch {
+                nearest: Some(rel("r4", "0.2.0", "0.4.0"))
+            }
         );
     }
 
     #[test]
     fn acceptable_releases_follow_the_matching_rule() {
         let three = three_minors();
-        assert!(is_acceptable(&three, &req("^0.3.4"), "v3"));
-        assert!(!is_acceptable(&three, &req("^0.3.4"), "v4"));
-        assert!(is_acceptable(&three, &req("<0.4"), "v2"));
-        assert!(!is_acceptable(&three, &req("<0.4"), "v4"));
-        assert!(!is_acceptable(&three, &req("^0.3"), "v-missing"));
+        assert!(is_acceptable(&three, &req("^0.3.4"), None, "v3"));
+        assert!(!is_acceptable(&three, &req("^0.3.4"), None, "v4"));
+        assert!(is_acceptable(&three, &req("<0.4"), None, "v2"));
+        assert!(!is_acceptable(&three, &req("<0.4"), None, "v4"));
+        assert!(!is_acceptable(&three, &req("^0.3"), None, "v-missing"));
         let git = GpuiDep::Git {
             url: "https://x".into(),
             rev: None,
         };
-        assert!(is_acceptable(&three, &git, "v2"));
-        assert!(!is_acceptable(&three, &git, "v-missing"));
+        assert!(is_acceptable(&three, &git, None, "v2"));
+        assert!(!is_acceptable(&three, &git, None, "v-missing"));
     }
 
     #[test]
@@ -384,13 +446,42 @@ mod tests {
     }
 
     #[test]
+    fn open_requirements_match_what_cargo_resolves() {
+        let two = rels(vec![
+            rel("r2", "0.1.0", "0.2.0"),
+            rel("r3", "0.2.0", "0.3.0"),
+        ]);
+        // `0` is ^0: cargo resolves the newest 0.x, so the 0.3 release.
+        assert_eq!(
+            pick_release(&two, &req("0"), None),
+            Pick::Matched(rel("r3", "0.2.0", "0.3.0"))
+        );
+        assert_eq!(
+            pick_release(&two, &req("~0"), None),
+            Pick::Matched(rel("r3", "0.2.0", "0.3.0"))
+        );
+        let r = rels(vec![
+            rel("r3", "0.1.0", "0.3.0"),
+            rel("r4", "0.2.0", "0.4.0"),
+        ]);
+        assert_eq!(
+            pick_release(&r, &req(">=0.3, <0.5"), None),
+            Pick::Matched(rel("r4", "0.2.0", "0.4.0"))
+        );
+        assert_eq!(
+            pick_release(&r, &req(">=0.3"), None),
+            Pick::Matched(rel("r4", "0.2.0", "0.4.0"))
+        );
+    }
+
+    #[test]
     fn wildcard_matches_newest() {
         let r = rels(vec![
             rel("v0.1.0", "0.1.0", "0.2.0"),
             rel("v0.2.0", "0.2.0", "0.3.0"),
         ]);
         assert_eq!(
-            pick_release(&r, &req("*")),
+            pick_release(&r, &req("*"), None),
             Pick::Matched(rel("v0.2.0", "0.2.0", "0.3.0"))
         );
     }
@@ -405,7 +496,7 @@ mod tests {
             url: "https://x".into(),
             rev: None,
         };
-        match pick_release(&r, &dep) {
+        match pick_release(&r, &dep, None) {
             Pick::Untested { release, warning } => {
                 assert_eq!(release.tag, "v0.2.0");
                 assert!(
@@ -420,7 +511,7 @@ mod tests {
     #[test]
     fn path_dep_is_untested_newest() {
         let r = rels(vec![rel("v0.2.0", "0.2.0", "0.3.0")]);
-        match pick_release(&r, &GpuiDep::Path(PathBuf::from("../gpui"))) {
+        match pick_release(&r, &GpuiDep::Path(PathBuf::from("../gpui")), None) {
             Pick::Untested { warning, .. } => assert!(warning.contains("path"), "{warning}"),
             other => panic!("{other:?}"),
         }
@@ -429,12 +520,12 @@ mod tests {
     #[test]
     fn empty_releases_no_match() {
         assert_eq!(
-            pick_release(&rels(vec![]), &req("^0.3.0")),
+            pick_release(&rels(vec![]), &req("^0.3.0"), None),
             Pick::NoMatch { nearest: None }
         );
         let dep = GpuiDep::Path(PathBuf::from("."));
         assert_eq!(
-            pick_release(&rels(vec![]), &dep),
+            pick_release(&rels(vec![]), &dep, None),
             Pick::NoMatch { nearest: None }
         );
     }
@@ -447,18 +538,18 @@ mod tests {
             rel("good", "0.1.0", "0.3.0"),
         ]);
         assert_eq!(
-            pick_release(&r, &req("^0.3.0")),
+            pick_release(&r, &req("^0.3.0"), None),
             Pick::Matched(rel("good", "0.1.0", "0.3.0"))
         );
         assert_eq!(
-            pick_release(&r, &req("^0.4.0")),
+            pick_release(&r, &req("^0.4.0"), None),
             Pick::NoMatch {
                 nearest: Some(rel("good", "0.1.0", "0.3.0"))
             }
         );
         let only_bad = rels(vec![rel("bad", "x", "y")]);
         assert_eq!(
-            pick_release(&only_bad, &req("^0.3.0")),
+            pick_release(&only_bad, &req("^0.3.0"), None),
             Pick::NoMatch { nearest: None }
         );
     }

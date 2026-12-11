@@ -8,7 +8,7 @@ use crate::consts::{
     CONFIG_FILE, DEFAULT_PATH, DEFAULT_REGISTRY_URL, TOOL_NAME, default_registry_is_placeholder,
 };
 use crate::output::shell_word;
-use crate::project::{GpuiDep, detect};
+use crate::project::{Project, detect};
 use crate::schema::Releases;
 use crate::source::{Source, source_for};
 use crate::validate::is_ident;
@@ -107,9 +107,14 @@ pub fn run_with(
             // doesn't match the gpui dependency, or that releases.json
             // doesn't list (or can't be read). A matching tag stays under the
             // compatibility check on later re-runs.
-            let matches = source
-                .releases()
-                .is_ok_and(|releases| is_acceptable(&releases, &project.gpui, explicit));
+            let matches = source.releases().is_ok_and(|releases| {
+                is_acceptable(
+                    &releases,
+                    &project.gpui,
+                    project.locked_gpui.as_ref(),
+                    explicit,
+                )
+            });
             (explicit.to_string(), !matches)
         }
         None => {
@@ -128,19 +133,19 @@ pub fn run_with(
                 .as_ref()
                 .filter(|current| !force && same_settings(current, &base));
             match stored {
-                Some(current) if current.pinned => keep_pinned(
-                    &releases,
-                    &project.gpui,
-                    current,
-                    &config_file,
-                    &mut warnings,
-                )?,
+                Some(current) if current.pinned => {
+                    keep_pinned(&releases, &project, current, &config_file, &mut warnings)?
+                }
                 _ => {
-                    let (picked, pinned) =
-                        pick_tag(&releases, &project.gpui, nearest, &mut warnings)?;
+                    let (picked, pinned) = pick_tag(&releases, &project, nearest, &mut warnings)?;
                     match stored {
                         Some(current) if current.registry_version != picked => {
-                            if !is_acceptable(&releases, &project.gpui, &current.registry_version) {
+                            if !is_acceptable(
+                                &releases,
+                                &project.gpui,
+                                project.locked_gpui.as_ref(),
+                                &current.registry_version,
+                            ) {
                                 bail!(
                                     "{} uses registry release {}, which is no longer published or no longer matches your gpui dependency; the matching release is {picked}. Run `{}` to switch",
                                     config_file.display(),
@@ -324,13 +329,14 @@ fn same_settings(a: &Config, b: &Config) -> bool {
 /// the release that now does.
 fn keep_pinned(
     releases: &Releases,
-    gpui: &GpuiDep,
+    project: &Project,
     current: &Config,
     config_file: &Path,
     warnings: &mut Vec<String>,
 ) -> anyhow::Result<(String, bool)> {
     let tag = &current.registry_version;
-    let matching = match pick_release(releases, gpui) {
+    let locked = project.locked_gpui.as_ref();
+    let matching = match pick_release(releases, &project.gpui, locked) {
         Pick::Matched(r) | Pick::Untested { release: r, .. } => Some(r.tag),
         Pick::NoMatch { .. } => None,
     };
@@ -354,7 +360,7 @@ fn keep_pinned(
             "keeping registry release {tag} from {CONFIG_FILE} (chosen with --registry-version or --nearest); {m} matches your gpui dependency, run `{}` to switch",
             switch_command(current, &m)
         )),
-        _ if !is_acceptable(releases, gpui, tag) => warnings.push(format!(
+        _ if !is_acceptable(releases, &project.gpui, locked, tag) => warnings.push(format!(
             "keeping registry release {tag} from {CONFIG_FILE} (chosen with --registry-version or --nearest); it is not tested against your gpui dependency"
         )),
         _ => {}
@@ -366,32 +372,34 @@ fn keep_pinned(
 /// whether it was chosen by hand (`--nearest`) rather than matched.
 fn pick_tag(
     releases: &Releases,
-    gpui: &GpuiDep,
+    project: &Project,
     nearest: bool,
     warnings: &mut Vec<String>,
 ) -> anyhow::Result<(String, bool)> {
-    Ok(match pick_release(releases, gpui) {
-        Pick::Matched(release) => (release.tag, false),
-        Pick::Untested { release, warning } => {
-            warnings.push(warning);
-            (release.tag, false)
-        }
-        Pick::NoMatch { nearest: Some(n) } if nearest => {
-            warnings.push(format!(
+    Ok(
+        match pick_release(releases, &project.gpui, project.locked_gpui.as_ref()) {
+            Pick::Matched(release) => (release.tag, false),
+            Pick::Untested { release, warning } => {
+                warnings.push(warning);
+                (release.tag, false)
+            }
+            Pick::NoMatch { nearest: Some(n) } if nearest => {
+                warnings.push(format!(
                 "no release matches your gpui dependency; using nearest {} (tested against gpui {}) because of --nearest",
                 n.tag, n.gpui
             ));
-            (n.tag, true)
-        }
-        Pick::NoMatch { nearest: Some(n) } => bail!(
-            "no registry release matches your gpui dependency; nearest release is {} (gpui {}). Pass --nearest to use it, or --registry-version <tag> to choose one",
-            n.tag,
-            n.gpui
-        ),
-        Pick::NoMatch { nearest: None } => bail!(
-            "no registry release matches your gpui dependency; no releases published. Pass --registry-version <tag> to choose one"
-        ),
-    })
+                (n.tag, true)
+            }
+            Pick::NoMatch { nearest: Some(n) } => bail!(
+                "no registry release matches your gpui dependency; nearest release is {} (gpui {}). Pass --nearest to use it, or --registry-version <tag> to choose one",
+                n.tag,
+                n.gpui
+            ),
+            Pick::NoMatch { nearest: None } => bail!(
+                "no registry release matches your gpui dependency; no releases published. Pass --registry-version <tag> to choose one"
+            ),
+        },
+    )
 }
 
 #[cfg(test)]

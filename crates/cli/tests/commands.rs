@@ -2001,3 +2001,25 @@ fn init_with_only_unreadable_releases_says_why() {
     );
     assert!(!dir.path().join("ui.toml").exists());
 }
+
+#[test]
+fn init_matches_the_gpui_cargo_resolves() {
+    let source = ReleasesSource::new(&[("v-03", "0.3.0"), ("v-04", "0.4.0")]);
+
+    // No Cargo.lock: `>=0.3` resolves to the newest gpui, 0.4.
+    let dir = project();
+    set_gpui(dir.path(), ">=0.3");
+    init_from(dir.path(), &source, &Options::default()).unwrap();
+    assert_eq!(Config::load(dir.path()).unwrap().registry_version, "v-04");
+
+    // Cargo.lock pins 0.3.1: that is what the project builds with.
+    let dir = project();
+    set_gpui(dir.path(), ">=0.3");
+    fs::write(
+        dir.path().join("Cargo.lock"),
+        "version = 4\n\n[[package]]\nname = \"gpui\"\nversion = \"0.3.1\"\n",
+    )
+    .unwrap();
+    init_from(dir.path(), &source, &Options::default()).unwrap();
+    assert_eq!(Config::load(dir.path()).unwrap().registry_version, "v-03");
+}

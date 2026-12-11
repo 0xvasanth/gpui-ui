@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, anyhow, bail};
-use semver::VersionReq;
+use semver::{Version, VersionReq};
 
 /// How the user's project depends on `gpui`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,6 +18,9 @@ pub struct Project {
     /// The `[dependencies]` key gpui is under: `gpui`, or another name when
     /// renamed with `package = "gpui"`. Copied code always says `gpui::`.
     pub gpui_key: String,
+    /// The gpui version in the project's Cargo.lock (next to the manifest,
+    /// or at the workspace root), if there is one and it can be read.
+    pub locked_gpui: Option<Version>,
 }
 
 /// Reads `dir/Cargo.toml` and works out how it depends on `gpui`.
@@ -52,12 +55,12 @@ pub fn detect(dir: &Path) -> anyhow::Result<Project> {
             if is_gpui(key, ws_dep) {
                 let gpui = parse_dep(ws_dep)
                     .with_context(|| format!("invalid workspace dependency `{key}`"))?;
-                return Ok(project(dir, gpui, key));
+                return Ok(project(dir, &manifest_table, gpui, key));
             }
         } else if is_gpui(key, dep) {
             let gpui = parse_dep(dep)
                 .with_context(|| format!("invalid `{key}` dependency in {}", manifest.display()))?;
-            return Ok(project(dir, gpui, key));
+            return Ok(project(dir, &manifest_table, gpui, key));
         }
     }
     bail!(
@@ -66,12 +69,45 @@ pub fn detect(dir: &Path) -> anyhow::Result<Project> {
     )
 }
 
-fn project(dir: &Path, gpui: GpuiDep, key: &str) -> Project {
+fn project(dir: &Path, manifest: &toml::Table, gpui: GpuiDep, key: &str) -> Project {
+    let locked_gpui = lockfile(dir, manifest).and_then(|lock| locked_gpui(&lock, &gpui));
     Project {
         root: dir.to_path_buf(),
         gpui,
         gpui_key: key.to_string(),
+        locked_gpui,
     }
+}
+
+/// The project's Cargo.lock: next to its manifest, or else at the root of
+/// the workspace it belongs to. `None` if there is none.
+fn lockfile(dir: &Path, manifest: &toml::Table) -> Option<PathBuf> {
+    let own = dir.join("Cargo.lock");
+    if own.is_file() {
+        return Some(own);
+    }
+    let (_, workspace_manifest) = workspace_dependencies(dir, manifest).ok()?;
+    let lock = workspace_manifest.parent()?.join("Cargo.lock");
+    lock.is_file().then_some(lock)
+}
+
+/// The `gpui` version locked in `lock`. With several, the highest one the
+/// requirement admits (or the highest overall for git and path
+/// dependencies). `None` when the file can't be read or parsed, or has no
+/// gpui: detection never fails over the lockfile.
+fn locked_gpui(lock: &Path, dep: &GpuiDep) -> Option<Version> {
+    let table: toml::Table = std::fs::read_to_string(lock).ok()?.parse().ok()?;
+    table
+        .get("package")?
+        .as_array()?
+        .iter()
+        .filter(|p| p.get("name").and_then(|n| n.as_str()) == Some("gpui"))
+        .filter_map(|p| Version::parse(p.get("version")?.as_str()?).ok())
+        .filter(|v| match dep {
+            GpuiDep::CratesIo(req) => req.matches(v),
+            GpuiDep::Git { .. } | GpuiDep::Path(_) => true,
+        })
+        .max()
 }
 
 fn read_table(path: &Path) -> anyhow::Result<toml::Table> {
@@ -364,6 +400,69 @@ mod tests {
             "[dependencies]\nserde.workspace = true\ngpui = \"0.3\"\n",
         );
         assert_eq!(detect(d.path()).unwrap().gpui, req("^0.3"));
+    }
+
+    fn lock(dir: &Path, gpui_versions: &[&str]) {
+        let mut text = String::from("version = 4\n");
+        for v in gpui_versions {
+            text += &format!("\n[[package]]\nname = \"gpui\"\nversion = \"{v}\"\n");
+        }
+        text += "\n[[package]]\nname = \"serde\"\nversion = \"1.0.200\"\n";
+        write(dir, "Cargo.lock", &text);
+    }
+
+    #[test]
+    fn locked_gpui_is_read_next_to_the_manifest() {
+        let d = tempfile::tempdir().unwrap();
+        write(d.path(), "Cargo.toml", "[dependencies]\ngpui = \">=0.3\"\n");
+        assert_eq!(detect(d.path()).unwrap().locked_gpui, None);
+        lock(d.path(), &["0.3.1"]);
+        assert_eq!(
+            detect(d.path()).unwrap().locked_gpui,
+            Some(Version::new(0, 3, 1))
+        );
+        // Several gpui: the highest the requirement admits.
+        write(d.path(), "Cargo.toml", "[dependencies]\ngpui = \"0.2\"\n");
+        lock(d.path(), &["0.2.4", "0.3.1"]);
+        assert_eq!(
+            detect(d.path()).unwrap().locked_gpui,
+            Some(Version::new(0, 2, 4))
+        );
+    }
+
+    #[test]
+    fn locked_gpui_is_read_at_the_workspace_root() {
+        let (root, member) = workspace("gpui = \"0.3\"\n", "gpui.workspace = true\n");
+        lock(root.path(), &["0.3.7"]);
+        assert_eq!(
+            detect(&member).unwrap().locked_gpui,
+            Some(Version::new(0, 3, 7))
+        );
+        // A member that doesn't inherit gpui is still in the workspace.
+        write(
+            &member,
+            "Cargo.toml",
+            "[package]\nname=\"app\"\n[dependencies]\ngpui = \"0.3\"\n",
+        );
+        assert_eq!(
+            detect(&member).unwrap().locked_gpui,
+            Some(Version::new(0, 3, 7))
+        );
+    }
+
+    #[test]
+    fn unreadable_lockfile_is_ignored() {
+        let d = tempfile::tempdir().unwrap();
+        write(d.path(), "Cargo.toml", "[dependencies]\ngpui = \"0.3\"\n");
+        for junk in [
+            "not = = toml",
+            "[[package]]\nname = \"gpui\"\nversion = \"x\"\n",
+        ] {
+            write(d.path(), "Cargo.lock", junk);
+            let p = detect(d.path()).unwrap();
+            assert_eq!(p.locked_gpui, None);
+            assert_eq!(p.gpui, req("^0.3"));
+        }
     }
 
     #[test]
