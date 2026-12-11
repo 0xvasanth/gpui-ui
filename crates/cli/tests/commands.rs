@@ -1013,6 +1013,30 @@ fn registry_duplicate_target_rejected() {
 }
 
 #[test]
+fn registry_crate_dep_with_shell_syntax_rejected() {
+    assert_registry_rejected(
+        |r| {
+            item_mut(r, "button").crate_deps = vec![cli::schema::CrateDep {
+                name: "foo; rm -rf ~".into(),
+                version: "1".into(),
+            }]
+        },
+        "button",
+        "foo; rm -rf ~",
+    );
+    assert_registry_rejected(
+        |r| {
+            item_mut(r, "button").crate_deps = vec![cli::schema::CrateDep {
+                name: "foo".into(),
+                version: "1; rm -rf ~".into(),
+            }]
+        },
+        "button",
+        "1; rm -rf ~",
+    );
+}
+
+#[test]
 fn registry_init_not_a_path_rejected() {
     assert_registry_rejected(
         |r| item_mut(r, "button").init = Some("button::init(cx); evil".into()),

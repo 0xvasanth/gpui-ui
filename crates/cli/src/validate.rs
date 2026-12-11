@@ -44,9 +44,28 @@ pub fn is_item_name(s: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
+/// A crates.io crate name as cargo accepts it: ASCII letters, digits, `-`
+/// and `_`, starting with a letter, at most 64 characters.
+pub fn is_crate_name(s: &str) -> bool {
+    s.len() <= 64
+        && s.starts_with(|c: char| c.is_ascii_alphabetic())
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// A cargo version requirement (`1`, `^0.3`, `>=0.20, <0.23`, `=1.0.0-rc.1`)
+/// made only of `[0-9A-Za-z.^~*<>=, +-]`, so it can't carry shell syntax.
+pub fn is_version_req(s: &str) -> bool {
+    s.chars()
+        .all(|c| c.is_ascii_alphanumeric() || ".^~*<>=, +-".contains(c))
+        && semver::VersionReq::parse(s).is_ok()
+}
+
 /// Fails, naming the item, unless every item has a valid name, every file
 /// target is a distinct `<ident>.rs` (not `mod.rs`) directly in the ui dir,
-/// and every init function is a Rust path.
+/// every init function is a Rust path, and every crate dependency has a
+/// valid crate name and version requirement (they are printed as
+/// `cargo add` commands for the user to run).
 pub fn validate_registry(registry: &Registry) -> anyhow::Result<()> {
     let mut targets: BTreeMap<&str, &str> = BTreeMap::new();
     for item in &registry.items {
@@ -79,6 +98,21 @@ pub fn validate_registry(registry: &Registry) -> anyhow::Result<()> {
             bail!(
                 "registry item `{name}` has invalid init `{init}`; it must be a Rust path like `dialog::init`"
             );
+        }
+        for dep in &item.crate_deps {
+            if !is_crate_name(&dep.name) {
+                bail!(
+                    "registry item `{name}` has invalid crate dependency name `{}`; crate names use ASCII letters, digits, `-` and `_`, start with a letter and are at most 64 characters",
+                    dep.name
+                );
+            }
+            if !is_version_req(&dep.version) {
+                bail!(
+                    "registry item `{name}` has invalid version `{}` for crate dependency `{}`; it must be a cargo version requirement like `1.2` or `>=0.3, <0.5`",
+                    dep.version,
+                    dep.name
+                );
+            }
         }
     }
     Ok(())
@@ -122,6 +156,84 @@ mod tests {
         assert!(is_item_name("h1"));
         for bad in ["", "Button", "a_b", "a/b", "a b", ".."] {
             assert!(!is_item_name(bad), "{bad}");
+        }
+    }
+
+    fn registry_with_dep(name: &str, version: &str) -> Registry {
+        use crate::schema::{CrateDep, ItemFile, ItemKind, RegistryItem};
+        Registry {
+            schema: 1,
+            version: "0.1.0".into(),
+            gpui: "0.3.0".into(),
+            items: vec![RegistryItem {
+                name: "chart".into(),
+                kind: ItemKind::Component,
+                files: vec![ItemFile {
+                    source: "src/components/chart.rs".into(),
+                    target: "chart.rs".into(),
+                }],
+                registry_deps: vec![],
+                crate_deps: vec![CrateDep {
+                    name: name.into(),
+                    version: version.into(),
+                }],
+                init: None,
+            }],
+        }
+    }
+
+    #[test]
+    fn valid_crate_deps_pass() {
+        for (name, version) in [
+            ("smallvec", "1"),
+            ("serde_json", "^1.0.120"),
+            ("tree-sitter", ">=0.20, <0.23"),
+            ("a1", "~0.3.2"),
+            ("x", "*"),
+            ("pre", "=1.0.0-alpha.1+build.5"),
+        ] {
+            validate_registry(&registry_with_dep(name, version))
+                .unwrap_or_else(|e| panic!("{name}@{version}: {e:#}"));
+        }
+    }
+
+    #[test]
+    fn shell_metacharacters_in_crate_deps_are_rejected() {
+        for (name, version) in [("foo; rm -rf ~", "1"), ("foo", "foo; rm -rf ~")] {
+            let e = validate_registry(&registry_with_dep(name, version)).unwrap_err();
+            let msg = format!("{e:#}");
+            assert!(
+                msg.contains("chart") && msg.contains("foo; rm -rf ~"),
+                "{msg}"
+            );
+        }
+    }
+
+    #[test]
+    fn invalid_crate_dep_names_and_versions_are_rejected() {
+        let long = "a".repeat(65);
+        for name in [
+            "", "1abc", "_foo", "-foo", "foo bar", "foo$", "fóo", "foo/bar", &long,
+        ] {
+            assert!(
+                validate_registry(&registry_with_dep(name, "1")).is_err(),
+                "{name:?}"
+            );
+        }
+        validate_registry(&registry_with_dep(&"a".repeat(64), "1")).unwrap();
+        for version in [
+            "",
+            "not a version",
+            "1.0 || 2.0",
+            "$(id)",
+            "1`id`",
+            "1\n2",
+            ">=1 & <2",
+        ] {
+            assert!(
+                validate_registry(&registry_with_dep("foo", version)).is_err(),
+                "{version:?}"
+            );
         }
     }
 }

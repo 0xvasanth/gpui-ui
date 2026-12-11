@@ -33,6 +33,19 @@ pub fn sanitize_for_terminal(s: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
+/// `s` as one shell word: unchanged when it only holds `[0-9A-Za-z._@+-]`,
+/// otherwise single-quoted (so `>=0.20, <0.23` is neither a redirect nor
+/// two arguments). Registry validation already keeps `'` out of crate deps;
+/// a stray one is still escaped.
+fn shell_word(s: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "._@+-".contains(c);
+    let s = sanitize_for_terminal(s);
+    if !s.is_empty() && s.chars().all(plain) {
+        return s.into_owned();
+    }
+    format!("'{}'", s.replace('\'', r"'\''"))
+}
+
 /// The text `init` and `add` print for `report`.
 pub fn render_report(report: &Report) -> String {
     let safe = sanitize_for_terminal;
@@ -72,12 +85,8 @@ pub fn render_report(report: &Report) -> String {
     if !report.crate_deps.is_empty() {
         let _ = writeln!(out, "\nAdd these crate dependencies:");
         for dep in &report.crate_deps {
-            let _ = writeln!(
-                out,
-                "  cargo add {}@{}",
-                safe(&dep.name),
-                safe(&dep.version)
-            );
+            let arg = format!("{}@{}", dep.name, dep.version);
+            let _ = writeln!(out, "  cargo add {}", shell_word(&arg));
         }
     }
     if !report.manual_steps.is_empty() {
@@ -139,5 +148,29 @@ mod tests {
              kept     src/ui/theme.rs (exists; use `ui add theme --overwrite` to replace)\n"
         );
         assert!(!out.contains(" --overwrite to"), "{out}");
+    }
+
+    #[test]
+    fn cargo_add_lines_are_single_shell_words() {
+        use crate::schema::CrateDep;
+        let dep = |name: &str, version: &str| CrateDep {
+            name: name.into(),
+            version: version.into(),
+        };
+        let report = Report {
+            crate_deps: vec![
+                dep("smallvec", "1.13.2"),
+                dep("tree-sitter", ">=0.20, <0.23"),
+                dep("x", "^0.3"),
+            ],
+            ..Report::default()
+        };
+        assert_eq!(
+            render_report(&report),
+            "\nAdd these crate dependencies:\n  \
+             cargo add smallvec@1.13.2\n  \
+             cargo add 'tree-sitter@>=0.20, <0.23'\n  \
+             cargo add 'x@^0.3'\n"
+        );
     }
 }
