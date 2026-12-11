@@ -24,9 +24,10 @@ enum Command {
         /// Directory for installed components, relative to the project root.
         #[arg(long, default_value = "src/ui")]
         path: PathBuf,
-        /// Rust module path of that directory.
-        #[arg(long, default_value = "crate::ui")]
-        module: String,
+        /// Rust module path of that directory (default: derived from --path,
+        /// e.g. src/app/ui -> crate::app::ui).
+        #[arg(long)]
+        module: Option<String>,
         /// Use this registry release instead of the one matching your gpui.
         #[arg(long)]
         registry_version: Option<String>,
@@ -83,7 +84,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                 &dir,
                 &registry,
                 &path,
-                &module,
+                module.as_deref(),
                 registry_version.as_deref(),
                 force,
             )?;

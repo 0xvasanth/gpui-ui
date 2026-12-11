@@ -1,12 +1,13 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
 
-use super::{Report, add, ensure_contained, relative};
+use super::{Report, add, ensure_contained, normalize, relative};
 use crate::config::Config;
 use crate::consts::{CONFIG_FILE, TOOL_NAME};
 use crate::project::{GpuiDep, detect};
 use crate::source::{Source, source_for};
+use crate::validate::is_ident;
 use crate::version::{Pick, pick_release};
 
 /// Sets a GPUI project up: writes the config, `mod.rs` and the theme.
@@ -14,7 +15,7 @@ pub fn run(
     dir: &Path,
     registry: &str,
     path: &Path,
-    module: &str,
+    module: Option<&str>,
     registry_version: Option<&str>,
     force: bool,
 ) -> anyhow::Result<Report> {
@@ -35,12 +36,13 @@ pub fn run_with(
     registry: &str,
     source: &dyn Source,
     path: &Path,
-    module: &str,
+    module: Option<&str>,
     registry_version: Option<&str>,
     force: bool,
 ) -> anyhow::Result<Report> {
-    ensure_contained(path, "--path")?;
+    let (path, module) = locate(path, module)?;
     let project = detect(dir)?;
+    ensure_no_module_file(&project.root, &path)?;
     let mut warnings = Vec::new();
 
     let tag = match registry_version {
@@ -57,8 +59,8 @@ pub fn run_with(
     let config = Config {
         registry: registry.to_string(),
         registry_version: tag,
-        path: path.to_path_buf(),
-        module: module.to_string(),
+        path: path.clone(),
+        module: module.clone(),
     };
     let config_file = project.root.join(CONFIG_FILE);
     let existing = config_file
@@ -105,14 +107,89 @@ pub fn run_with(
             project.gpui_key.replace('-', "_")
         ));
     }
-    let name = module.rsplit("::").next().unwrap_or(module);
-    report
-        .manual_steps
-        .push(format!("Add `mod {name};` to src/main.rs (or src/lib.rs)"));
-    report
-        .manual_steps
-        .push(format!("Add `{name}::init(cx);` to your app setup"));
+    report.manual_steps.extend(module_steps(&module));
     Ok(report)
+}
+
+/// Normalizes `--path` and works out (or checks) `--module` from it.
+///
+/// The ui dir must be a module directory under `src/`, so its module path
+/// follows from its location: `src/app/ui` is `crate::app::ui`.
+fn locate(path: &Path, module: Option<&str>) -> anyhow::Result<(PathBuf, String)> {
+    ensure_contained(path, "--path")?;
+    let path = normalize(path);
+    let segments: Vec<&str> = path
+        .components()
+        .map(|c| c.as_os_str().to_str().unwrap_or(""))
+        .collect();
+    let under_src = match segments.split_first() {
+        Some((&"src", rest)) if !rest.is_empty() => rest,
+        _ => bail!(
+            "--path `{}` must be a directory under src/ (e.g. src/ui): the ui module's files live in the crate's module tree",
+            path.display()
+        ),
+    };
+    if let Some(bad) = under_src.iter().find(|s| !is_ident(s)) {
+        bail!(
+            "--path `{}`: `{bad}` is not a valid Rust module name; use letters, digits and `_` (e.g. src/ui)",
+            path.display()
+        );
+    }
+    let derived = format!("crate::{}", under_src.join("::"));
+
+    let Some(module) = module else {
+        return Ok((path, derived));
+    };
+    let valid = module
+        .strip_prefix("crate::")
+        .is_some_and(|rest| rest.split("::").all(is_ident));
+    if !valid {
+        bail!(
+            "invalid --module `{module}`: it must be `crate::` followed by `::`-separated identifiers, e.g. crate::ui"
+        );
+    }
+    if module != derived {
+        bail!(
+            "--module `{module}` does not match --path `{}`: files in that directory are module `{derived}`. Pass matching values, or leave out --module to derive it",
+            path.display()
+        );
+    }
+    Ok((path, derived))
+}
+
+/// Refuses a target dir whose module already has a `<dir>.rs` file: with
+/// `<dir>/mod.rs` added the module would have two files, which rustc rejects.
+fn ensure_no_module_file(root: &Path, path: &Path) -> anyhow::Result<()> {
+    let file = path.with_extension("rs");
+    if root.join(&file).exists() {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        bail!(
+            "{} already exists; adding {}/mod.rs would give module `{name}` two files (error E0761). Choose another directory with --path (e.g. --path src/components)",
+            file.display(),
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+/// What the user must add by hand to hook the ui module up.
+fn module_steps(module: &str) -> Vec<String> {
+    let from_root = module.strip_prefix("crate::").unwrap_or(module);
+    let (parents, name) = match from_root.rsplit_once("::") {
+        Some((parents, name)) => (Some(parents), name),
+        None => (None, from_root),
+    };
+    let declare = match parents {
+        None => format!("Add `mod {name};` to src/main.rs (or src/lib.rs)"),
+        Some(parents) => {
+            let dir = format!("src/{}", parents.replace("::", "/"));
+            format!("Add `pub mod {name};` to {dir}/mod.rs (or {dir}.rs)")
+        }
+    };
+    vec![
+        declare,
+        format!("Add `{from_root}::init(cx);` to your app setup"),
+    ]
 }
 
 /// Picks the registry release matching the project's gpui dependency.

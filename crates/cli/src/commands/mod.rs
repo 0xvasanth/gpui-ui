@@ -34,19 +34,35 @@ pub(crate) fn relative(root: &Path, path: &Path) -> PathBuf {
     path.strip_prefix(root).unwrap_or(path).to_path_buf()
 }
 
-/// Fails unless `path` is a non-empty relative path made only of normal
-/// components (no root, prefix, `.` or `..`), so joining it onto a directory
-/// can never leave that directory.
+/// Fails unless `path` is a relative path naming something below the
+/// directory it is joined onto: `.` components are fine, but `..`, a root or
+/// a drive prefix could leave that directory, so they are rejected.
 pub(crate) fn ensure_contained(path: &Path, what: &str) -> anyhow::Result<()> {
-    let ok = path.components().next().is_some()
-        && path.components().all(|c| matches!(c, Component::Normal(_)));
-    if !ok {
-        bail!(
-            "{what} `{}` must be a relative path inside the project (no absolute paths or `..`)",
-            path.display()
-        );
+    let shown = path.display();
+    let mut named = false;
+    for component in path.components() {
+        match component {
+            Component::Normal(_) => named = true,
+            Component::CurDir => {}
+            Component::ParentDir => {
+                bail!("{what} `{shown}` must stay inside the project, but contains `..`")
+            }
+            Component::RootDir | Component::Prefix(_) => {
+                bail!("{what} `{shown}` must be relative to the project root, not an absolute path")
+            }
+        }
+    }
+    if !named {
+        bail!("{what} `{shown}` must name a directory inside the project");
     }
     Ok(())
+}
+
+/// `path` without `.` components (`./src/./ui` -> `src/ui`).
+pub(crate) fn normalize(path: &Path) -> PathBuf {
+    path.components()
+        .filter(|c| !matches!(c, Component::CurDir))
+        .collect()
 }
 
 /// Fetches `source_path` at `tag`, drops its `#[cfg(test)]` items and applies

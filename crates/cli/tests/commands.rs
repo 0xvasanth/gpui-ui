@@ -36,7 +36,7 @@ fn init_project() -> tempfile::TempDir {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        "crate::ui",
+        Some("crate::ui"),
         None,
         false,
     )
@@ -139,7 +139,7 @@ fn init_writes_config_theme_and_mod() {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        "crate::ui",
+        Some("crate::ui"),
         None,
         false,
     )
@@ -180,7 +180,7 @@ fn init_twice_keeps_user_edits() {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        "crate::ui",
+        Some("crate::ui"),
         None,
         false,
     )
@@ -207,7 +207,7 @@ fn init_without_gpui_errors() {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        "crate::ui",
+        Some("crate::ui"),
         None,
         false,
     )
@@ -229,7 +229,7 @@ fn init_with_unmatched_gpui_errors_naming_nearest() {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        "crate::ui",
+        Some("crate::ui"),
         None,
         false,
     )
@@ -244,7 +244,7 @@ fn init_with_unmatched_gpui_errors_naming_nearest() {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        "crate::ui",
+        Some("crate::ui"),
         None,
         true,
     )
@@ -260,7 +260,7 @@ fn init_explicit_registry_version_wins() {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        "crate::ui",
+        Some("crate::ui"),
         Some("v9.9.9"),
         false,
     )
@@ -505,7 +505,7 @@ fn init_twice_with_different_flags() {
         dir.path(),
         &registry_arg(),
         Path::new("src/components"),
-        "crate::components",
+        Some("crate::components"),
         None,
         false,
     )
@@ -516,7 +516,7 @@ fn init_twice_with_different_flags() {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        "crate::ui",
+        Some("crate::ui"),
         None,
         false,
     )
@@ -531,7 +531,7 @@ fn init_twice_with_different_flags() {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        "crate::ui",
+        Some("crate::ui"),
         None,
         true,
     )
@@ -578,7 +578,7 @@ fn init_with_registry_version_skips_releases_and_validates_tag() {
         &registry_arg(),
         &source,
         Path::new("src/ui"),
-        "crate::ui",
+        Some("crate::ui"),
         Some("v9.9.9"),
         false,
     )
@@ -591,7 +591,7 @@ fn init_with_registry_version_skips_releases_and_validates_tag() {
         &registry_arg(),
         &source,
         Path::new("src/ui"),
-        "crate::ui",
+        Some("crate::ui"),
         Some("local"),
         false,
     )
@@ -686,7 +686,7 @@ fn init_rejects_path_outside_project() {
         dir.path(),
         &registry_arg(),
         Path::new("../outside"),
-        "crate::ui",
+        Some("crate::ui"),
         None,
         false,
     )
@@ -1062,7 +1062,7 @@ fn init_with_renamed_gpui_asks_for_extern_crate_alias() {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        "crate::ui",
+        Some("crate::ui"),
         None,
         false,
     )
@@ -1083,7 +1083,7 @@ fn init_with_plain_gpui_has_no_extern_crate_step() {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        "crate::ui",
+        Some("crate::ui"),
         None,
         false,
     )
@@ -1110,7 +1110,7 @@ fn init_with_dashed_renamed_gpui_uses_crate_name() {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        "crate::ui",
+        Some("crate::ui"),
         None,
         false,
     )
@@ -1123,4 +1123,149 @@ fn init_with_dashed_renamed_gpui_uses_crate_name() {
         "{:?}",
         report.manual_steps
     );
+}
+
+// ---- --path / --module ----
+
+fn init_at(dir: &Path, path: &str, module: Option<&str>) -> anyhow::Result<cli::commands::Report> {
+    init::run(dir, &registry_arg(), Path::new(path), module, None, false)
+}
+
+fn assert_nothing_written(dir: &Path) {
+    assert!(!dir.join("ui.toml").exists(), "ui.toml written");
+    assert!(!dir.join("src").exists(), "src/ written");
+}
+
+#[test]
+fn init_accepts_dot_slash_path_and_saves_it_normalized() {
+    let dir = project();
+    init_at(dir.path(), "./src/ui", None).unwrap();
+    let config = Config::load(dir.path()).unwrap();
+    assert_eq!(config.path, PathBuf::from("src/ui"));
+    assert_eq!(config.module, "crate::ui");
+    assert!(dir.path().join("src/ui/theme.rs").is_file());
+
+    let dir = project();
+    init_at(dir.path(), "src/./ui/.", Some("crate::ui")).unwrap();
+    assert_eq!(
+        Config::load(dir.path()).unwrap().path,
+        PathBuf::from("src/ui")
+    );
+}
+
+#[test]
+fn init_derives_module_from_path() {
+    let dir = project();
+    let report = init_at(dir.path(), "src/widgets", None).unwrap();
+    assert_eq!(Config::load(dir.path()).unwrap().module, "crate::widgets");
+    assert_eq!(
+        report.manual_steps,
+        vec![
+            "Add `mod widgets;` to src/main.rs (or src/lib.rs)".to_string(),
+            "Add `widgets::init(cx);` to your app setup".to_string(),
+        ]
+    );
+    add::run(dir.path(), &names(&["button"]), false).unwrap();
+    assert!(read(dir.path(), "src/widgets/button.rs").contains("use crate::widgets::theme::"));
+}
+
+#[test]
+fn init_nested_path_names_parent_module_file() {
+    let dir = project();
+    let report = init_at(dir.path(), "src/app/ui", None).unwrap();
+    assert_eq!(Config::load(dir.path()).unwrap().module, "crate::app::ui");
+    assert_eq!(
+        report.manual_steps,
+        vec![
+            "Add `pub mod ui;` to src/app/mod.rs (or src/app.rs)".to_string(),
+            "Add `app::ui::init(cx);` to your app setup".to_string(),
+        ]
+    );
+}
+
+#[test]
+fn init_rejects_module_not_matching_path() {
+    let dir = project();
+    let err = init_at(dir.path(), "src/ui", Some("crate::widgets")).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("crate::widgets") && msg.contains("src/ui") && msg.contains("crate::ui"),
+        "{msg}"
+    );
+    assert_nothing_written(dir.path());
+}
+
+#[test]
+fn init_rejects_invalid_module() {
+    for bad in [
+        "ui",
+        "crate::",
+        "crate::my-ui",
+        "self::ui",
+        "crate::type",
+        "crate::ui; evil",
+    ] {
+        let dir = project();
+        let err = init_at(dir.path(), "src/ui", Some(bad)).unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains(bad) && msg.contains("--module"),
+            "{bad}: {msg}"
+        );
+        assert_nothing_written(dir.path());
+    }
+}
+
+#[test]
+fn init_rejects_path_that_is_not_a_module_under_src() {
+    for (bad, needle) in [
+        ("ui", "src/"),
+        ("src", "src/"),
+        ("src/my-ui", "my-ui"),
+        ("lib/ui", "src/"),
+    ] {
+        let dir = project();
+        let err = init_at(dir.path(), bad, None).unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains("--path") && msg.contains(needle),
+            "{bad}: {msg}"
+        );
+        assert_nothing_written(dir.path());
+    }
+}
+
+#[test]
+fn init_path_errors_name_the_offending_component() {
+    let dir = project();
+    let err = init_at(dir.path(), "src/../ui", None).unwrap_err();
+    assert!(format!("{err:#}").contains("`..`"), "{err:#}");
+    let err = init_at(dir.path(), "/tmp/ui", None).unwrap_err();
+    assert!(format!("{err:#}").contains("absolute"), "{err:#}");
+    let err = init_at(dir.path(), ".", None).unwrap_err();
+    assert!(format!("{err:#}").contains("--path"), "{err:#}");
+    assert_nothing_written(dir.path());
+}
+
+// ---- existing <path>.rs ----
+
+#[test]
+fn init_refuses_when_module_file_exists_next_to_target_dir() {
+    let dir = project();
+    fs::create_dir(dir.path().join("src")).unwrap();
+    fs::write(dir.path().join("src/ui.rs"), "// mine\n").unwrap();
+
+    let err = init_at(dir.path(), "src/ui", None).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("src/ui.rs") && msg.contains("E0761") && msg.contains("--path"),
+        "{msg}"
+    );
+    assert!(!dir.path().join("ui.toml").exists());
+    assert!(!dir.path().join("src/ui").exists());
+    assert_eq!(read(dir.path(), "src/ui.rs"), "// mine\n");
+
+    // Another directory works.
+    init_at(dir.path(), "src/components", None).unwrap();
+    assert!(dir.path().join("src/components/theme.rs").is_file());
 }
