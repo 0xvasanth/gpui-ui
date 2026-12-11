@@ -16,6 +16,7 @@ pub mod icon;
 pub mod item;
 pub mod kbd;
 pub mod label;
+pub mod pagination;
 pub mod progress;
 pub mod separator;
 pub mod skeleton;
@@ -42,6 +43,7 @@ pub const PAGES: &[(&str, &str, PageFn)] = &[
     ("item", "Item", item::page),
     ("kbd", "Kbd", kbd::page),
     ("label", "Label", label::page),
+    ("pagination", "Pagination", pagination::page),
     ("progress", "Progress", progress::page),
     ("separator", "Separator", separator::page),
     ("skeleton", "Skeleton", skeleton::page),

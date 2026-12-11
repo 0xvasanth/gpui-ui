@@ -1,0 +1,5 @@
+name = "pagination"
+kind = "component"
+files = [{ source = "src/components/pagination.rs", target = "pagination.rs" }]
+registry_deps = ["theme", "focus-ring", "icon", "button", "direction"]
+crate_deps = []
