@@ -28,7 +28,10 @@ experience, the README and the gallery matter as much as the components.
 The project is ready to announce when all three of these work:
 
 1. **CLI** with `init`, `add`, `diff` (and `list`).
-2. **Core components** (list below), each working in light and dark themes.
+2. **Every shadcn/ui component** (all 66 listed on
+   ui.shadcn.com/docs/components as of 2026-12-11; see "v1 components"),
+   each working in light and dark themes. Decided by the user: nothing
+   launches until all of them work.
 3. **Gallery app** that renders every component in every variant/state.
 
 ## Non-goals (v1)
@@ -39,8 +42,10 @@ The project is ready to announce when all three of these work:
 - Automatic updating/merging of components a user has edited. `diff` shows
   what changed; the user applies it.
 - Supporting several `gpui` versions at once from one registry release.
-- Complex components (data table, date picker, command palette, combobox,
-  virtualized lists, charts, rich text editor). Post-v1.
+- A rich text editor, and shadcn's form-library integrations (React Hook
+  Form, TanStack Form, Formisch): those are libraries, not components. The
+  Field component covers form layout and errors.
+- Components shadcn adds after 2026-12-11. They follow after launch.
 
 ## Anti-goals (failure even if it technically works)
 
@@ -198,12 +203,48 @@ theme is a registry item copied into the user's project like any component,
 so they own it too. Components read tokens via a small accessor (GPUI
 `Global` or similar); no hard-coded colors in components.
 
-### v1 core components
+### v1 components (all 66 from shadcn/ui)
 
-button, input (single-line text; our own implementation covering cursor,
-selection, clipboard and IME via GPUI's input handler, which makes it the
-largest v1 item), checkbox, switch, label, card, badge,
-separator, tabs, tooltip, dialog, dropdown menu.
+Grouped into build batches (Claude's call), each batch its own plan,
+ordered so that what a batch needs already exists:
+
+1. **Display primitives** (Plan 2): button (+ keyboard focus), label,
+   separator, badge, card, alert, aspect ratio, avatar, kbd, spinner,
+   skeleton, progress, typography, empty, item, breadcrumb, button group,
+   pagination, table, direction.
+2. **Text and form controls** (Plan 3): input (single-line text; our own
+   implementation covering cursor, selection, clipboard and IME via GPUI's
+   input handler, which makes it one of the largest items), textarea,
+   input group, input OTP, checkbox, radio group, switch, toggle, toggle
+   group, slider, field, native select.
+3. **Overlays** (Plan 4), built on one shared anchored-layer and focus-trap
+   utility: popover, tooltip, hover card, dialog, alert dialog, sheet,
+   drawer, dropdown menu, context menu, menubar, select, combobox, command,
+   toast, navigation menu.
+4. **Layout and disclosure** (Plan 5): accordion, collapsible, tabs,
+   scroll area, resizable, sidebar, carousel.
+5. **Data and rich display** (Plan 6): calendar, date picker, data table
+   (virtualized rows), chart (drawn with GPUI paths), code block.
+6. **Chat / AI family** (Plan 7): message, message scroller, bubble,
+   attachment, marker, trace, questionnaire.
+7. **Launch** (Plan 8): README, screenshots, the project name, first release.
+
+Translating web-only components (Claude's calls):
+
+- Where shadcn wraps a JS library (Embla, Recharts, react-day-picker,
+  TanStack Table, cmdk, Vaul, input-otp, react-resizable-panels, Sonner/Base
+  UI Toast), we write the behaviour natively in GPUI. No JS library has a
+  GPUI equivalent to wrap.
+- **Code block** syntax highlighting uses a Rust crate (e.g. `syntect`,
+  MIT). It is declared as an external crate dependency in the registry, so
+  `add` prints the `cargo add` line. This is the one place a third-party crate
+  is expected; it is not a crate of ours, so the ownership promise holds.
+- **Direction** becomes a `Direction` global (ltr/rtl) that components read
+  to flip start/end. Full RTL text shaping is whatever GPUI provides.
+- **Native select** renders a compact select that opens the platform-style
+  menu where GPUI exposes one, and otherwise our own menu.
+- **Chat / AI components** are UI only. Streaming and model calls stay in
+  the user's app; message scroller handles follow-output and history loading.
 
 Each must: use only theme tokens; support light and dark; expose a
 builder-style API in the GPUI idiom (`Button::new("id").label("Save").variant(...)`);
@@ -232,6 +273,8 @@ surface and the source of README screenshots/video.
 - Copy-and-own model (shadcn-style), public open source from day one.
 - v1 = CLI + core components + gallery app.
 - Approach A: GitHub-tagged registry with a CI-generated index.
+- **Scope (2026-12-11): every component on shadcn/ui ships before launch.**
+  This replaces the earlier 12-component v1.
 - **License: MIT.** Copied files carry no per-file license header.
 - **Text input is written from scratch.** gpui-component (Apache-2.0) may be
   read as a reference for how GPUI input handling works, but no code is
