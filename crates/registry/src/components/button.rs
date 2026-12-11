@@ -131,6 +131,11 @@ impl Button {
     }
 }
 
+/// Only enabled Link buttons underline on hover; disabled buttons have no hover styling.
+fn underlines_on_hover(variant: ButtonVariant, disabled: bool) -> bool {
+    variant == ButtonVariant::Link && !disabled
+}
+
 impl RenderOnce for Button {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
@@ -162,19 +167,17 @@ impl RenderOnce for Button {
             None => base,
         };
 
-        let base = if self.variant == ButtonVariant::Link {
-            base.hover(|s| s.underline())
-        } else {
-            base
-        };
-
         let button = if self.disabled {
             base.opacity(0.5).cursor_not_allowed()
         } else {
             let hover_bg = colors.hover_bg;
-            let mut button = base.cursor_pointer().hover(move |s| s.bg(hover_bg));
+            let underline = underlines_on_hover(self.variant, self.disabled);
+            let mut button = base.cursor_pointer().hover(move |s| {
+                let s = s.bg(hover_bg);
+                if underline { s.underline() } else { s }
+            });
             if let Some(handler) = self.on_click {
-                button = button.on_click(move |event, window, cx| handler(event, window, cx));
+                button = button.on_click(handler);
             }
             button
         };
@@ -186,10 +189,7 @@ impl RenderOnce for Button {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{
-        AppContext, Context, IntoElement, Modifiers, Render, TestAppContext, VisualTestContext,
-        point, px,
-    };
+    use gpui::{AppContext, Context, Modifiers, Render, TestAppContext, VisualTestContext, point};
     use std::{cell::Cell, rc::Rc};
 
     #[test]
@@ -221,6 +221,13 @@ mod tests {
             }
             assert!(ButtonVariant::Outline.colors(&t).border.is_some());
         }
+    }
+
+    #[test]
+    fn disabled_link_has_no_hover_underline() {
+        assert!(underlines_on_hover(ButtonVariant::Link, false));
+        assert!(!underlines_on_hover(ButtonVariant::Link, true));
+        assert!(!underlines_on_hover(ButtonVariant::Default, false));
     }
 
     struct TestView {
