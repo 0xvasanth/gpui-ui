@@ -51,7 +51,8 @@ pub enum Inserted {
 /// [`declares_module`]) or the same init call (see [`calls_init`]) anywhere
 /// in the file counts as present. Each
 /// line only needs its own marker: a line whose marker is missing is handed
-/// back, and the other is still inserted.
+/// back, and the other is still inserted. A file with CRLF line endings
+/// keeps them.
 pub fn insert(modrs: &str, module: &str, init: Option<&str>) -> Inserted {
     insert_item(modrs, &[module], init)
 }
@@ -113,9 +114,11 @@ pub fn insert_item(modrs: &str, modules: &[&str], init: Option<&str>) -> Inserte
         lines.insert(pos, format!("{indent}{line}"));
     }
 
-    let mut out = lines.join("\n");
+    // Keep the file's line ending: `lines()` dropped any `\r`.
+    let eol = if modrs.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut out = lines.join(eol);
     if modrs.ends_with('\n') || modrs.is_empty() {
-        out.push('\n');
+        out.push_str(eol);
     }
     Inserted::Updated { text: out, manual }
 }

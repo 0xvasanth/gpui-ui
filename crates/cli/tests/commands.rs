@@ -104,6 +104,54 @@ fn modfile_insert_keeps_insertion_order() {
 }
 
 #[test]
+fn modfile_insert_keeps_crlf_line_endings() {
+    let crlf = modfile::generate().replace('\n', "\r\n");
+    let Inserted::Updated { text, .. } =
+        modfile::insert_item(&crlf, &["button"], Some("button::init"))
+    else {
+        panic!("should update");
+    };
+    assert!(text.contains("pub mod button;\r\n"), "{text:?}");
+    assert!(text.contains("    button::init(cx);\r\n"), "{text:?}");
+    assert!(text.ends_with("}\r\n"), "{text:?}");
+    // Every line ending is CRLF: no bare `\n` anywhere.
+    assert_eq!(
+        text.matches('\n').count(),
+        text.matches("\r\n").count(),
+        "{text:?}"
+    );
+    // It equals the LF result with CRLF endings, and stays idempotent.
+    let Inserted::Updated { text: lf, .. } =
+        modfile::insert_item(&modfile::generate(), &["button"], Some("button::init"))
+    else {
+        panic!("should update");
+    };
+    assert_eq!(text, lf.replace('\n', "\r\n"));
+    assert!(matches!(
+        modfile::insert_item(&text, &["button"], Some("button::init")),
+        Inserted::Unchanged
+    ));
+}
+
+#[test]
+fn add_keeps_crlf_mod_rs() {
+    let dir = init_project();
+    let modrs = dir.path().join("src/ui/mod.rs");
+    let crlf = read(dir.path(), "src/ui/mod.rs").replace('\n', "\r\n");
+    fs::write(&modrs, &crlf).unwrap();
+
+    add::run(dir.path(), &names(&["button"]), false).unwrap();
+
+    let after = read(dir.path(), "src/ui/mod.rs");
+    assert!(after.contains("pub mod button;\r\n"), "{after:?}");
+    assert_eq!(
+        after.matches('\n').count(),
+        after.matches("\r\n").count(),
+        "{after:?}"
+    );
+}
+
+#[test]
 fn modfile_without_markers_returns_lines() {
     let user = "pub mod theme;\n\npub fn init(cx: &mut gpui::App) {\n    theme::init(cx);\n}\n";
     match modfile::insert(user, "button", None) {
