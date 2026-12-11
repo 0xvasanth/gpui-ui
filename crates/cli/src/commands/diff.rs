@@ -3,10 +3,11 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, bail};
 use similar::TextDiff;
 
-use super::{ensure_contained, ensure_targets_contained, fetch_rewritten, relative};
+use super::{ensure_contained, fetch_rewritten, relative};
 use crate::config::Config;
 use crate::schema::RegistryItem;
 use crate::source::{Source, source_for};
+use crate::validate::validate_registry;
 
 /// How one installed file differs from upstream.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +44,7 @@ pub fn run_with(
     ensure_contained(&config.path, "configured `path`")?;
     let tag = against.unwrap_or(&config.registry_version);
     let registry = source.registry(tag)?;
+    validate_registry(&registry)?;
 
     let items: Vec<&RegistryItem> = match item {
         Some(name) => {
@@ -54,8 +56,6 @@ pub fn run_with(
         }
         None => registry.items.iter().collect(),
     };
-
-    ensure_targets_contained(items.iter().copied())?;
 
     let ui_dir = dir.join(&config.path);
     let mut diffs = Vec::new();

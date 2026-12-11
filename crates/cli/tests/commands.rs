@@ -829,3 +829,134 @@ fn diff_rejects_escaping_target_before_reading() {
     .unwrap_err();
     assert!(format!("{err:#}").contains("../evil.rs"), "{err:#}");
 }
+
+// ---- registry validation ----
+
+/// Real registry, edited by `edit` before it is handed out.
+struct EditedSource {
+    inner: DirSource,
+    edit: fn(&mut Registry),
+    fetched: Cell<usize>,
+}
+
+impl EditedSource {
+    fn new(edit: fn(&mut Registry)) -> Self {
+        EditedSource {
+            inner: DirSource { root: repo_root() },
+            edit,
+            fetched: Cell::new(0),
+        }
+    }
+}
+
+impl Source for EditedSource {
+    fn releases(&self) -> Result<Releases> {
+        self.inner.releases()
+    }
+    fn registry(&self, tag: &str) -> Result<Registry> {
+        let mut registry = self.inner.registry(tag)?;
+        (self.edit)(&mut registry);
+        Ok(registry)
+    }
+    fn file(&self, tag: &str, path: &str) -> Result<String> {
+        self.fetched.set(self.fetched.get() + 1);
+        self.inner.file(tag, path)
+    }
+}
+
+fn item_mut<'a>(registry: &'a mut Registry, name: &str) -> &'a mut cli::schema::RegistryItem {
+    registry.items.iter_mut().find(|i| i.name == name).unwrap()
+}
+
+/// `add` and `diff` both refuse the edited registry, naming `item` and
+/// `needle`, before fetching or writing anything.
+fn assert_registry_rejected(edit: fn(&mut Registry), item: &str, needle: &str) {
+    let dir = project();
+    let config = local_config("src/ui");
+    config.save(dir.path()).unwrap();
+
+    let source = EditedSource::new(edit);
+    let err = add::run_with(dir.path(), &config, &source, &names(&["button"]), false).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains(item) && msg.contains(needle), "{msg}");
+    assert_eq!(source.fetched.get(), 0, "nothing fetched");
+    assert!(!dir.path().join("src").exists(), "nothing written");
+
+    let source = EditedSource::new(edit);
+    let err = diff::run_with(dir.path(), &config, &source, None, None).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains(item) && msg.contains(needle), "{msg}");
+    assert_eq!(source.fetched.get(), 0, "nothing fetched");
+}
+
+#[test]
+fn registry_target_mod_rs_rejected() {
+    assert_registry_rejected(
+        |r| item_mut(r, "button").files[0].target = "mod.rs".into(),
+        "button",
+        "mod.rs",
+    );
+}
+
+#[test]
+fn registry_target_in_subdir_rejected() {
+    assert_registry_rejected(
+        |r| item_mut(r, "button").files[0].target = "widgets/button.rs".into(),
+        "button",
+        "widgets/button.rs",
+    );
+}
+
+#[test]
+fn registry_target_not_ident_rs_rejected() {
+    assert_registry_rejected(
+        |r| item_mut(r, "button").files[0].target = "my-button.rs".into(),
+        "button",
+        "my-button.rs",
+    );
+    assert_registry_rejected(
+        |r| item_mut(r, "button").files[0].target = "button.txt".into(),
+        "button",
+        "button.txt",
+    );
+    assert_registry_rejected(
+        |r| item_mut(r, "button").files[0].target = "type.rs".into(),
+        "button",
+        "type.rs",
+    );
+}
+
+#[test]
+fn registry_duplicate_target_rejected() {
+    assert_registry_rejected(
+        |r| item_mut(r, "button").files[0].target = "theme.rs".into(),
+        "button",
+        "theme.rs",
+    );
+}
+
+#[test]
+fn registry_init_not_a_path_rejected() {
+    assert_registry_rejected(
+        |r| item_mut(r, "button").init = Some("button::init(cx); evil".into()),
+        "button",
+        "button::init(cx); evil",
+    );
+    assert_registry_rejected(
+        |r| item_mut(r, "button").init = Some("::button::init".into()),
+        "button",
+        "::button::init",
+    );
+}
+
+#[test]
+fn registry_bad_item_name_rejected() {
+    assert_registry_rejected(
+        |r| {
+            item_mut(r, "theme").name = "Theme\u{1b}[31m".into();
+            item_mut(r, "button").registry_deps = vec!["Theme\u{1b}[31m".into()];
+        },
+        "Theme",
+        "name",
+    );
+}

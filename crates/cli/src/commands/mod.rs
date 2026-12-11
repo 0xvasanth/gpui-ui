@@ -10,7 +10,7 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::{Context, bail};
 
 use crate::rewrite::rewrite;
-use crate::schema::{CrateDep, RegistryItem};
+use crate::schema::CrateDep;
 use crate::source::Source;
 use crate::strip::strip_test_items;
 
@@ -41,22 +41,6 @@ pub(crate) fn ensure_contained(path: &Path, what: &str) -> anyhow::Result<()> {
             "{what} `{}` must be a relative path inside the project (no absolute paths or `..`)",
             path.display()
         );
-    }
-    Ok(())
-}
-
-/// Registry data may be remote: fails if any item's file target could escape
-/// the ui dir. Shared by every command that maps targets onto disk.
-pub(crate) fn ensure_targets_contained<'a>(
-    items: impl IntoIterator<Item = &'a RegistryItem>,
-) -> anyhow::Result<()> {
-    for item in items {
-        for file in &item.files {
-            ensure_contained(
-                Path::new(&file.target),
-                &format!("target of registry item `{}`", item.name),
-            )?;
-        }
     }
     Ok(())
 }

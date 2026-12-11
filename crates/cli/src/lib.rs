@@ -9,4 +9,5 @@ pub mod rewrite;
 pub mod schema;
 pub mod source;
 pub mod strip;
+pub mod validate;
 pub mod version;

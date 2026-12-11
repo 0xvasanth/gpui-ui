@@ -3,6 +3,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, anyhow, bail};
 use cli::schema::{CrateDep, ItemFile, ItemKind, Registry, RegistryItem};
+use cli::validate::validate_registry;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -68,12 +69,15 @@ pub fn generate(repo_root: &Path) -> Result<Registry> {
     }
     check_cycles(&items)?;
 
-    Ok(Registry {
+    let registry = Registry {
         schema: 1,
         version: registry_version(repo_root)?,
         gpui: gpui_version(repo_root)?,
         items,
-    })
+    };
+    // The same checks the CLI runs before installing anything.
+    validate_registry(&registry).context("invalid registry.toml")?;
+    Ok(registry)
 }
 
 /// Rejects `crate::{` and `super::`. Scanning stops at the first
@@ -340,5 +344,52 @@ crate_deps = []
     fn super_import_allowed_in_test_module() {
         let dir = default_repo();
         assert!(generate(dir.path()).is_ok());
+    }
+
+    fn generate_with(manifest: &str) -> String {
+        let dir = repo(
+            manifest,
+            &[
+                ("src/theme.rs", "pub fn init() {}\n"),
+                ("src/components/button.rs", ""),
+            ],
+        );
+        err(generate(dir.path()))
+    }
+
+    #[test]
+    fn target_must_be_single_ident_file() {
+        for bad in [
+            "mod.rs",
+            "ui/button.rs",
+            "../button.rs",
+            "my-button.rs",
+            "button",
+        ] {
+            let m = MANIFEST.replace("target = \"button.rs\"", &format!("target = \"{bad}\""));
+            let e = generate_with(&m);
+            assert!(e.contains("button") && e.contains(bad), "{bad}: {e}");
+        }
+    }
+
+    #[test]
+    fn duplicate_target_is_error() {
+        let m = MANIFEST.replace("target = \"button.rs\"", "target = \"theme.rs\"");
+        let e = generate_with(&m);
+        assert!(e.contains("theme.rs") && e.contains("button"), "{e}");
+    }
+
+    #[test]
+    fn init_must_be_rust_path() {
+        let m = MANIFEST.replace("init = \"theme::init\"", "init = \"theme::init(cx)\"");
+        let e = generate_with(&m);
+        assert!(e.contains("theme") && e.contains("theme::init(cx)"), "{e}");
+    }
+
+    #[test]
+    fn item_name_must_be_lowercase_dashes() {
+        let m = MANIFEST.replace("name = \"button\"", "name = \"Big Button\"");
+        let e = generate_with(&m);
+        assert!(e.contains("Big Button") && e.contains("name"), "{e}");
     }
 }
