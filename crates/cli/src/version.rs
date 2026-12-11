@@ -81,16 +81,6 @@ fn req_anchor(req: &VersionReq) -> Option<Version> {
     })
 }
 
-/// Picks the registry release for the user's gpui dependency.
-///
-/// With a lower bound, a release matches when its gpui is
-/// [`compatible`] with the lowest version the requirement admits (that is
-/// the gpui the release was tested against; patch levels are ignored).
-///
-/// Without one (`*`, `<0.4`, `<=0.3`) there is no minimum to compare
-/// against, so a release matches when its gpui satisfies the requirement
-/// itself, and the newest such release wins: for `<0.4` that is the newest
-/// release tested below 0.4, which is what cargo resolves gpui to as well.
 /// Whether the release tagged `tag` is published and is one [`pick_release`]
 /// would accept for `dep` (a match, or any release for a git or path
 /// dependency, since those are never matched exactly).
@@ -113,6 +103,17 @@ fn matches_req(req: &VersionReq, gpui: &Version) -> bool {
     }
 }
 
+/// Picks the registry release for the user's gpui dependency.
+///
+/// With a lower bound, a release matches when its gpui is compatible (same
+/// major, and same minor for 0.x) with the lowest version the requirement
+/// admits. That compares against the gpui the release was tested on;
+/// patch levels are ignored.
+///
+/// Without one (`*`, `<0.4`, `<=0.3`) there is no minimum to compare
+/// against, so a release matches when its gpui satisfies the requirement
+/// itself, and the newest such release wins: for `<0.4` that is the newest
+/// release tested below 0.4, which is what cargo resolves gpui to as well.
 pub fn pick_release(releases: &Releases, dep: &GpuiDep) -> Pick {
     let parsed = parse_all(releases);
     let newest = |items: &mut dyn Iterator<Item = &Parsed<'_>>| {
