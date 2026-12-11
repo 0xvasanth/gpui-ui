@@ -1,0 +1,22 @@
+crates/registry/src/components/breadcrumb.rs
+  s_2e8820f7676057::t_53a695f09ee7c0 272-274
+  s_2e8820f7676057::t_d39e3e7f73699b 100-107,109,114,118
+  s_2e8820f7676057::t_cfb6a4e9358d16 6-8
+  s_2e8820f7676057::t_0654e79af55bf3 351-365
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6ee4a8ec3ba433bd3ffdada8b1ca439ab6d0ef21",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
