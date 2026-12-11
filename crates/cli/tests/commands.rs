@@ -1577,3 +1577,34 @@ fn init_rerun_suggestion_keeps_custom_path() {
         report.warnings
     );
 }
+
+#[test]
+fn init_in_member_with_workspace_renamed_gpui_asks_for_alias() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("Cargo.toml"),
+        "[workspace]\nmembers = [\"app\"]\n\n[workspace.dependencies]\nmy_gpui = { version = \"0.3.0\", package = \"gpui\" }\n",
+    )
+    .unwrap();
+    let member = root.path().join("app");
+    fs::create_dir(&member).unwrap();
+    fs::write(
+        member.join("Cargo.toml"),
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nmy_gpui.workspace = true\n",
+    )
+    .unwrap();
+    let report = init::run(
+        &member,
+        &registry_arg(),
+        Path::new("src/ui"),
+        &Options::default(),
+    )
+    .unwrap();
+    assert!(
+        report.manual_steps.contains(
+            &"Add `extern crate my_gpui as gpui;` to src/main.rs (or src/lib.rs)".to_string()
+        ),
+        "{:?}",
+        report.manual_steps
+    );
+}
