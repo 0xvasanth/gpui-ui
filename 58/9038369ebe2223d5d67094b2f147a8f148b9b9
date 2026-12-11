@@ -1,0 +1,35 @@
+registry.json
+  s_2e8820f7676057::t_3b78fc4399850f 23-37
+  s_2e8820f7676057::t_b09a74726db3b6 22
+crates/registry/src/components/collapsible.rs
+  s_2e8820f7676057::t_b34ef2782d8f7b 247-249,365-367
+  s_2e8820f7676057::t_e408f4b6fe4284 1-246,250-342,344-364,368-388,394-425
+  s_2e8820f7676057::t_6703df91b2742a 389-393
+  s_2e8820f7676057::t_6170f2e38b4e37 343
+crates/registry/items/collapsible.toml
+  s_2e8820f7676057::t_28e545a9b8ec27 1-5
+crates/gallery/src/pages/collapsible.rs
+  s_2e8820f7676057::t_115430e3b23a79 15,96,151
+  s_2e8820f7676057::t_b34ef2782d8f7b 2
+  s_2e8820f7676057::t_7f0c432cc61320 1,3-14,16-95,97-150
+crates/registry/src/components/mod.rs
+  s_2e8820f7676057::t_3b78fc4399850f 4
+crates/gallery/src/pages/mod.rs
+  s_2e8820f7676057::t_3b78fc4399850f 6,18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "589038369ebe2223d5d67094b2f147a8f148b9b9",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
