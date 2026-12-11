@@ -12,7 +12,7 @@ use crate::project::{GpuiDep, detect};
 use crate::schema::Releases;
 use crate::source::{Source, source_for};
 use crate::validate::is_ident;
-use crate::version::{Pick, is_acceptable, pick_release};
+use crate::version::{Pick, invalid_releases, is_acceptable, pick_release};
 
 /// The registry item `init` installs.
 const THEME: &str = "theme";
@@ -114,6 +114,14 @@ pub fn run_with(
         }
         None => {
             let releases = source.releases()?;
+            let invalid = invalid_releases(&releases);
+            if !invalid.is_empty() && invalid.len() == releases.releases.len() {
+                bail!(
+                    "releases.json has no usable releases:\n  {}",
+                    invalid.join("\n  ")
+                );
+            }
+            warnings.extend(invalid);
             // The stored config, when this run would otherwise only change
             // its release: switching releases is an explicit choice.
             let stored = existing

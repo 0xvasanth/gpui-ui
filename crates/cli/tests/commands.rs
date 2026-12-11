@@ -1947,3 +1947,30 @@ fn init_with_placeholder_default_registry_fails_without_fetching() {
     )
     .unwrap();
 }
+
+#[test]
+fn init_warns_about_releases_it_cannot_read() {
+    let dir = project();
+    let source = ReleasesSource::new(&[("v-req", "0.3"), ("v-good", "0.3.0")]);
+    let report = init_from(dir.path(), &source, &Options::default()).unwrap();
+    assert_eq!(Config::load(dir.path()).unwrap().registry_version, "v-good");
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("v-req") && report.warnings[0].contains("`0.3`"),
+        "{:?}",
+        report.warnings
+    );
+}
+
+#[test]
+fn init_with_only_unreadable_releases_says_why() {
+    let dir = project();
+    let source = ReleasesSource::new(&[("v-req", "^0.3.0")]);
+    let err = init_from(dir.path(), &source, &Options::default()).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("v-req") && msg.contains("^0.3.0") && !msg.contains("no releases published"),
+        "{msg}"
+    );
+    assert!(!dir.path().join("ui.toml").exists());
+}

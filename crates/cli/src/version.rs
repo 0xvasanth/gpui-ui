@@ -12,11 +12,31 @@ pub enum Pick {
     NoMatch { nearest: Option<Release> },
 }
 
-/// A release whose `version` and `gpui` both parsed as semver.
+/// A release whose `version` and `gpui` both parsed as semver. Others are
+/// skipped; [`invalid_releases`] reports them.
 struct Parsed<'a> {
     release: &'a Release,
     version: Version,
     gpui: Version,
+}
+
+/// One message per release that [`pick_release`] has to ignore because its
+/// `version` or `gpui` is not a full semver version (`x.y.z`), naming the
+/// entry and the bad field.
+pub fn invalid_releases(releases: &Releases) -> Vec<String> {
+    let mut problems = Vec::new();
+    for r in &releases.releases {
+        for (field, value) in [("gpui", &r.gpui), ("version", &r.version)] {
+            if Version::parse(value).is_err() {
+                problems.push(format!(
+                    "ignoring release `{}` in releases.json: {field} `{value}` is not a full x.y.z version",
+                    r.tag
+                ));
+                break;
+            }
+        }
+    }
+    problems
 }
 
 fn parse_all(releases: &Releases) -> Vec<Parsed<'_>> {
@@ -342,6 +362,25 @@ mod tests {
         };
         assert!(is_acceptable(&three, &git, "v2"));
         assert!(!is_acceptable(&three, &git, "v-missing"));
+    }
+
+    #[test]
+    fn invalid_releases_names_each_skipped_entry() {
+        let r = rels(vec![
+            rel("bad-gpui", "0.9.0", "0.3"),
+            rel("bad-version", "oops", "0.3.0"),
+            rel("good", "0.1.0", "0.3.0"),
+        ]);
+        assert_eq!(
+            invalid_releases(&r),
+            vec![
+                "ignoring release `bad-gpui` in releases.json: gpui `0.3` is not a full x.y.z version"
+                    .to_string(),
+                "ignoring release `bad-version` in releases.json: version `oops` is not a full x.y.z version"
+                    .to_string(),
+            ]
+        );
+        assert!(invalid_releases(&rels(vec![rel("good", "0.1.0", "0.3.0")])).is_empty());
     }
 
     #[test]
