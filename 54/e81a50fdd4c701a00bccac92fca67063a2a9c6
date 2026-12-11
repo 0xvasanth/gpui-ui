@@ -1,0 +1,19 @@
+crates/cli/src/validate.rs
+  s_2e8820f7676057::t_566479609e8c4a 9,103,111,119-121,299-316
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "54e81a50fdd4c701a00bccac92fca67063a2a9c6",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
