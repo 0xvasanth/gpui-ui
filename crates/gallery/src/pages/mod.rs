@@ -6,6 +6,7 @@ pub mod alert;
 pub mod aspect_ratio;
 pub mod avatar;
 pub mod badge;
+pub mod breadcrumb;
 pub mod button;
 pub mod card;
 pub mod direction;
@@ -30,6 +31,7 @@ pub const PAGES: &[(&str, &str, PageFn)] = &[
     ("aspect-ratio", "Aspect Ratio", aspect_ratio::page),
     ("avatar", "Avatar", avatar::page),
     ("badge", "Badge", badge::page),
+    ("breadcrumb", "Breadcrumb", breadcrumb::page),
     ("button", "Button", button::page),
     ("card", "Card", card::page),
     ("direction", "Direction", direction::page),

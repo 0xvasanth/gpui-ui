@@ -1,0 +1,5 @@
+name = "breadcrumb"
+kind = "component"
+files = [{ source = "src/components/breadcrumb.rs", target = "breadcrumb.rs" }]
+registry_deps = ["theme", "focus-ring", "icon", "direction"]
+crate_deps = []
