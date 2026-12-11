@@ -7,7 +7,8 @@
 //! `ItemFooter` take a full row above or below. `ItemGroup` stacks items,
 //! with `ItemSeparator` between them. Give an item `on_click` to make the
 //! whole row a link: it then takes focus, draws the ring and activates
-//! with Enter or Space.
+//! with Enter or Space. Clicks on controls inside `ItemActions` stay with
+//! those controls and don't also activate the item.
 //!
 //! ```text
 //! Item::new().variant(ItemVariant::Outline)
@@ -20,7 +21,7 @@
 
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement,
-    ParentElement, Refineable, RenderOnce, SharedString, StatefulInteractiveElement,
+    MouseButton, ParentElement, Refineable, RenderOnce, SharedString, StatefulInteractiveElement,
     StyleRefinement, Styled, Window, div, px, relative, transparent_black,
 };
 
@@ -343,7 +344,15 @@ container!(ItemActions);
 
 impl RenderOnce for ItemActions {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        let mut actions = div().flex().flex_none().items_center().gap_2();
+        // A press on an action is the action's alone: stop it here, after
+        // the action's own handlers ran, so a clickable Item around it
+        // doesn't also fire.
+        let mut actions = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_2()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         actions.style().refine(&self.style);
         actions.children(self.children)
     }
@@ -488,6 +497,60 @@ mod tests {
                         .child(ItemContent::new().child(ItemTitle::new("Link"))),
                 )
         }
+    }
+
+    /// A link item with a clickable action inside it.
+    struct WithAction {
+        item: Rc<Cell<u32>>,
+        action: Rc<Cell<u32>>,
+    }
+
+    impl Render for WithAction {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let (item, action) = (self.item.clone(), self.action.clone());
+            div().w(px(300.)).child(
+                Item::new()
+                    .on_click("row", move |_, _, _| item.set(item.get() + 1))
+                    .child(ItemContent::new().child(ItemTitle::new("Row")))
+                    .child(
+                        ItemActions::new().child(
+                            div()
+                                .id("action")
+                                .debug_selector(|| "action".into())
+                                .size(px(40.))
+                                .on_click(move |_, _, _| action.set(action.get() + 1)),
+                        ),
+                    ),
+            )
+        }
+    }
+
+    #[gpui::test]
+    async fn clicking_an_action_does_not_also_click_the_item(cx: &mut TestAppContext) {
+        cx.update(crate::theme::init);
+        let (item, action) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let (view_item, view_action) = (item.clone(), action.clone());
+        let window = cx
+            .update(|cx| {
+                cx.open_window(Default::default(), move |_, cx| {
+                    cx.new(|_| WithAction {
+                        item: view_item,
+                        action: view_action,
+                    })
+                })
+            })
+            .await
+            .unwrap();
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.run_until_parked();
+
+        let button = cx.debug_bounds("action").unwrap().center();
+        cx.simulate_click(button, Modifiers::none());
+        assert_eq!((action.get(), item.get()), (1, 0), "only the action fires");
+
+        // The rest of the row still works as a link.
+        cx.simulate_click(point(px(20.), button.y), Modifiers::none());
+        assert_eq!((action.get(), item.get()), (1, 1));
     }
 
     async fn open(cx: &mut TestAppContext) -> (VisualTestContext, Rc<Cell<u32>>) {
