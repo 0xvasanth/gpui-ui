@@ -1,0 +1,39 @@
+registry.json
+  s_2e8820f7676057::t_45c9b1fa19ac81 23-39
+  s_2e8820f7676057::t_a70eb306f89a30 22
+crates/registry/items/dialog.toml
+  s_2e8820f7676057::t_f7648e3b9b9aa5 1-5
+crates/registry/src/components/dialog.rs
+  s_2e8820f7676057::t_d3137470361b9d 27,127-130,175-206
+  s_2e8820f7676057::t_21c5cdeee5cdd4 422
+  s_2e8820f7676057::t_751dac41fc14b1 1-22,25-26,28-101,106-126,131-174,207-302
+  s_2e8820f7676057::t_45c9b1fa19ac81 23-24,102-105,471
+  s_2e8820f7676057::t_2530da24267a74 303-421,423-470,472-505
+crates/gallery/src/pages/mod.rs
+  s_2e8820f7676057::t_45c9b1fa19ac81 6,21
+crates/registry/src/components/overlay.rs
+  s_2e8820f7676057::t_0b100c4936867c 32-49
+  s_2e8820f7676057::t_1c39913ebc1433 816-820
+  s_2e8820f7676057::t_4c9fd5c034fa30 815
+crates/registry/src/components/mod.rs
+  s_2e8820f7676057::t_45c9b1fa19ac81 4
+crates/gallery/src/pages/dialog.rs
+  s_2e8820f7676057::t_348c0d9d8ec902 1-28,33-167
+  s_2e8820f7676057::t_45c9b1fa19ac81 29-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "44604d90011b4a72cfd5f92918e5c582b35d091a",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
