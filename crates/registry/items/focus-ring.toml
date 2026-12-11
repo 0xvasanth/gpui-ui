@@ -1,0 +1,5 @@
+name = "focus-ring"
+kind = "util"
+files = [{ source = "src/components/focus_ring.rs", target = "focus_ring.rs" }]
+registry_deps = ["theme"]
+crate_deps = []

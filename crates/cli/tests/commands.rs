@@ -47,6 +47,24 @@ fn init_project() -> tempfile::TempDir {
     dir
 }
 
+/// The live registry index.
+fn live_registry() -> Registry {
+    serde_json::from_str(&fs::read_to_string(repo_root().join("registry.json")).unwrap()).unwrap()
+}
+
+/// `src/ui/<target>` for every file of `item`'s registry dependencies
+/// (direct or not), in install order. Derived from the live registry so
+/// tests don't break when an item gains a dependency.
+fn dependency_files(item: &str) -> Vec<PathBuf> {
+    let registry = live_registry();
+    cli::resolve::resolve(&registry, &names(&[item]))
+        .unwrap()
+        .into_iter()
+        .filter(|i| i.name != item)
+        .flat_map(|i| i.files.iter().map(|f| Path::new("src/ui").join(&f.target)))
+        .collect()
+}
+
 fn read(dir: &Path, rel: &str) -> String {
     fs::read_to_string(dir.join(rel)).unwrap()
 }
@@ -537,10 +555,9 @@ fn add_with_only_init_marker_removed_still_inserts_mod_line() {
     let report = add::run_with(dir.path(), &config, &source, &names(&["button"]), false).unwrap();
 
     let after = read(dir.path(), "src/ui/mod.rs");
-    assert!(
-        after.contains("pub mod theme;\npub mod button;\n"),
-        "{after}"
-    );
+    let theme = after.find("pub mod theme;\n").expect(&after);
+    let button = after.find("pub mod button;\n").expect(&after);
+    assert!(theme < button, "{after}");
     assert!(!after.contains("button::init"), "{after}");
     assert!(report.written.contains(&PathBuf::from("src/ui/mod.rs")));
     assert_eq!(
@@ -595,13 +612,14 @@ fn add_failed_fetch_writes_nothing() {
         pinned: false,
     };
     config.save(dir.path()).unwrap();
+    // Dependencies are fetched first and button.rs last; fail on it, after
+    // every other fetch succeeded.
     let source = FailingSource {
         inner: DirSource { root: repo_root() },
-        fail_on: 2,
+        fail_on: dependency_files("button").len() + 1,
         fetched: Cell::new(0),
     };
 
-    // button depends on theme: theme.rs is fetched 1st, button.rs 2nd.
     let err = add::run_with(dir.path(), &config, &source, &names(&["button"]), false).unwrap_err();
 
     let msg = format!("{err:#}");
@@ -639,10 +657,7 @@ fn list_returns_items_in_registry_order() {
     let items = list::run(dir.path()).unwrap();
     // The registry grows with every component, so compare against the
     // index itself rather than a fixed list.
-    let registry: Registry =
-        serde_json::from_str(&fs::read_to_string(repo_root().join("registry.json")).unwrap())
-            .unwrap();
-    let expected: Vec<(String, ItemKind)> = registry
+    let expected: Vec<(String, ItemKind)> = live_registry()
         .items
         .into_iter()
         .map(|i| (i.name, i.kind))
@@ -1230,7 +1245,7 @@ fn add_overwrite_leaves_dependency_files_alone() {
             .contains("use crate::ui::theme::")
     );
     assert_eq!(report.written, vec![PathBuf::from("src/ui/button.rs")]);
-    assert_eq!(report.installed, vec![PathBuf::from("src/ui/theme.rs")]);
+    assert_eq!(report.installed, dependency_files("button"));
     assert!(report.skipped.is_empty());
 }
 
@@ -1263,7 +1278,7 @@ fn add_named_existing_without_overwrite_is_skipped_dependency_is_installed() {
     add::run(dir.path(), &names(&["button"]), false).unwrap();
     let report = add::run(dir.path(), &names(&["button"]), false).unwrap();
     assert_eq!(report.skipped, vec![PathBuf::from("src/ui/button.rs")]);
-    assert_eq!(report.installed, vec![PathBuf::from("src/ui/theme.rs")]);
+    assert_eq!(report.installed, dependency_files("button"));
 }
 
 #[test]

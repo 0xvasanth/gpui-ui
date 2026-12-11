@@ -13,6 +13,22 @@
         }
       ],
       "registry_deps": [
+        "theme",
+        "focus-ring"
+      ],
+      "crate_deps": [],
+      "init": null
+    },
+    {
+      "name": "focus-ring",
+      "kind": "util",
+      "files": [
+        {
+          "source": "crates/registry/src/components/focus_ring.rs",
+          "target": "focus_ring.rs"
+        }
+      ],
+      "registry_deps": [
         "theme"
       ],
       "crate_deps": [],
