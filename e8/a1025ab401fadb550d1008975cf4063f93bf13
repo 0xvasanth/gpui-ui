@@ -1,0 +1,35 @@
+crates/gallery/src/pages/context_menu.rs
+  s_2e8820f7676057::t_83538f0404a4ef 1-26,30-40,53-61,65-83,88-136
+  s_2e8820f7676057::t_36b69f5cc3a882 27-29,41-52,62-64,84-87
+crates/registry/items/context-menu.toml
+  s_2e8820f7676057::t_02ac051ad0f38d 1-5
+crates/registry/src/components/context_menu.rs
+  s_2e8820f7676057::t_36b69f5cc3a882 23,146-152,338
+  s_2e8820f7676057::t_d1797110371faa 207-329,331,333-337,339-385
+  s_2e8820f7676057::t_c118461cc776a9 1-22,24-25,27-145,153-159,161-163,165-176,178-196,201-206
+  s_2e8820f7676057::t_9d54fa80da7821 26,160,164,177,197-200
+  s_2e8820f7676057::t_c17c99a8dd3dea 330,332
+crates/gallery/src/pages/mod.rs
+  s_2e8820f7676057::t_c17c99a8dd3dea 7,27
+crates/registry/src/components/mod.rs
+  s_2e8820f7676057::t_c17c99a8dd3dea 5
+registry.json
+  s_2e8820f7676057::t_c17c99a8dd3dea 41-57
+  s_2e8820f7676057::t_ae1dba2a40dc44 40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e8a1025ab401fadb550d1008975cf4063f93bf13",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
