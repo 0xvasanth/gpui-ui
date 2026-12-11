@@ -1,0 +1,21 @@
+.github/workflows/ci.yml
+  s_2e8820f7676057::t_c896f612d8640f 18
+.gitignore
+  s_2e8820f7676057::t_c0ea3fa5ec54ac 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "47ca22cf2bc120ac33c8c3a6eae22ef7337921a6",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
