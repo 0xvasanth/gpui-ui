@@ -150,6 +150,9 @@ impl LinkBase {
         let base = div()
             .id(self.id)
             .flex()
+            // Icon and label read in the app's direction too: in RTL,
+            // Previous shows its chevron on the right of its label.
+            .row_direction(cx.direction())
             .flex_none()
             .items_center()
             .justify_center()
@@ -261,8 +264,14 @@ macro_rules! step_link {
                 let icon = cx
                     .direction()
                     .pick(IconName::$ltr_icon, IconName::$rtl_icon);
-                let icon = Icon::new(icon).into_any_element();
-                let text = $text.into_any_element();
+                let icon = div()
+                    .debug_selector(|| concat!(stringify!($name), "-icon").into())
+                    .child(Icon::new(icon))
+                    .into_any_element();
+                let text = div()
+                    .debug_selector(|| concat!(stringify!($name), "-label").into())
+                    .child($text)
+                    .into_any_element();
                 let content = if $icon_first {
                     [icon, text]
                 } else {
@@ -585,5 +594,32 @@ mod tests {
         let (mut cx, requests) = open(cx, 2, Direction::Ltr).await;
         click(&mut cx, 5.);
         assert_eq!(*requests.borrow(), [1]);
+    }
+
+    /// Whether `name`'s chevron sits before (left of) its label.
+    fn icon_is_left(cx: &mut VisualTestContext, name: &'static str) -> bool {
+        let (icon, label) = match name {
+            "previous" => ("PaginationPrevious-icon", "PaginationPrevious-label"),
+            _ => ("PaginationNext-icon", "PaginationNext-label"),
+        };
+        let icon = cx.debug_bounds(icon).unwrap();
+        let label = cx.debug_bounds(label).unwrap();
+        icon.right() <= label.left()
+    }
+
+    #[gpui::test]
+    async fn chevrons_sit_on_the_outer_side_in_both_directions(cx: &mut TestAppContext) {
+        // LTR: "‹ Previous ... Next ›".
+        let (mut cx, _) = open(cx, 2, Direction::Ltr).await;
+        assert!(icon_is_left(&mut cx, "previous"));
+        assert!(!icon_is_left(&mut cx, "next"));
+    }
+
+    #[gpui::test]
+    async fn rtl_mirrors_icon_and_label_inside_previous_and_next(cx: &mut TestAppContext) {
+        // RTL: "‹ Next ... Previous ›" — each chevron on the outer side.
+        let (mut cx, _) = open(cx, 2, Direction::Rtl).await;
+        assert!(!icon_is_left(&mut cx, "previous"), "Previous ›");
+        assert!(icon_is_left(&mut cx, "next"), "‹ Next");
     }
 }
