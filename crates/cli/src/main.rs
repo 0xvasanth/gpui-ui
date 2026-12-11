@@ -4,8 +4,8 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use cli::commands::diff::FileDiff;
 use cli::commands::{self, Report};
-use cli::consts::{CONFIG_FILE, DEFAULT_REGISTRY_URL, TOOL_NAME};
-use cli::output::sanitize_for_terminal as safe;
+use cli::consts::{DEFAULT_REGISTRY_URL, TOOL_NAME};
+use cli::output::{render_report, sanitize_for_terminal as safe};
 
 #[derive(Parser)]
 #[command(name = TOOL_NAME, version, about = "Copy GPUI components into your project")]
@@ -147,38 +147,5 @@ fn print_diffs(diffs: &[FileDiff], item: Option<&str>) {
 }
 
 fn print_report(report: &Report) {
-    for path in &report.written {
-        println!("wrote    {}", safe(&path.display().to_string()));
-    }
-    for path in &report.skipped {
-        if path.as_os_str() == CONFIG_FILE {
-            println!("kept     {} (unchanged)", safe(&path.display().to_string()));
-        } else {
-            println!(
-                "skipped  {} (exists; use --overwrite to replace)",
-                safe(&path.display().to_string())
-            );
-        }
-    }
-    for path in &report.installed {
-        println!(
-            "kept     {} (already installed)",
-            safe(&path.display().to_string())
-        );
-    }
-    for warning in &report.warnings {
-        println!("warning: {}", safe(warning));
-    }
-    if !report.crate_deps.is_empty() {
-        println!("\nAdd these crate dependencies:");
-        for dep in &report.crate_deps {
-            println!("  cargo add {}@{}", safe(&dep.name), safe(&dep.version));
-        }
-    }
-    if !report.manual_steps.is_empty() {
-        println!("\nNext steps:");
-        for (i, step) in report.manual_steps.iter().enumerate() {
-            println!("  {}. {}", i + 1, safe(step));
-        }
-    }
+    print!("{}", render_report(report));
 }

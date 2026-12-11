@@ -1,7 +1,11 @@
-//! Making registry-controlled text safe to print to a terminal.
+//! Printing command results, with registry-controlled text made safe for
+//! a terminal.
 
 use std::borrow::Cow;
 use std::fmt::Write;
+
+use crate::commands::Report;
+use crate::consts::CONFIG_FILE;
 
 fn is_unsafe(c: char) -> bool {
     c.is_control() && c != '\n' && c != '\t'
@@ -29,6 +33,62 @@ pub fn sanitize_for_terminal(s: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
+/// The text `init` and `add` print for `report`.
+pub fn render_report(report: &Report) -> String {
+    let safe = sanitize_for_terminal;
+    let mut out = String::new();
+    for path in &report.written {
+        let _ = writeln!(out, "wrote    {}", safe(&path.display().to_string()));
+    }
+    for path in &report.skipped {
+        let shown = path.display().to_string();
+        if path.as_os_str() == CONFIG_FILE {
+            let _ = writeln!(out, "kept     {} (unchanged)", safe(&shown));
+        } else if let Some(command) = &report.replace_with {
+            let _ = writeln!(
+                out,
+                "kept     {} (exists; use `{}` to replace)",
+                safe(&shown),
+                safe(command)
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "skipped  {} (exists; use --overwrite to replace)",
+                safe(&shown)
+            );
+        }
+    }
+    for path in &report.installed {
+        let _ = writeln!(
+            out,
+            "kept     {} (already installed)",
+            safe(&path.display().to_string())
+        );
+    }
+    for warning in &report.warnings {
+        let _ = writeln!(out, "warning: {}", safe(warning));
+    }
+    if !report.crate_deps.is_empty() {
+        let _ = writeln!(out, "\nAdd these crate dependencies:");
+        for dep in &report.crate_deps {
+            let _ = writeln!(
+                out,
+                "  cargo add {}@{}",
+                safe(&dep.name),
+                safe(&dep.version)
+            );
+        }
+    }
+    if !report.manual_steps.is_empty() {
+        let _ = writeln!(out, "\nNext steps:");
+        for (i, step) in report.manual_steps.iter().enumerate() {
+            let _ = writeln!(out, "  {}. {}", i + 1, safe(step));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -51,5 +111,33 @@ mod tests {
         let s = "a\tb\nc é → 日本";
         assert!(matches!(sanitize_for_terminal(s), Cow::Borrowed(_)));
         assert_eq!(sanitize_for_terminal(s), s);
+    }
+
+    #[test]
+    fn skipped_file_suggests_overwrite_by_default() {
+        let report = Report {
+            skipped: vec!["src/ui/button.rs".into()],
+            ..Report::default()
+        };
+        assert_eq!(
+            render_report(&report),
+            "skipped  src/ui/button.rs (exists; use --overwrite to replace)\n"
+        );
+    }
+
+    #[test]
+    fn skipped_file_names_replace_command_when_given() {
+        let report = Report {
+            skipped: vec![CONFIG_FILE.into(), "src/ui/theme.rs".into()],
+            replace_with: Some("ui add theme --overwrite".into()),
+            ..Report::default()
+        };
+        let out = render_report(&report);
+        assert_eq!(
+            out,
+            "kept     ui.toml (unchanged)\n\
+             kept     src/ui/theme.rs (exists; use `ui add theme --overwrite` to replace)\n"
+        );
+        assert!(!out.contains(" --overwrite to"), "{out}");
     }
 }

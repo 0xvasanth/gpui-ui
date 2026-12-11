@@ -8,6 +8,7 @@ use anyhow::{Result, anyhow};
 use cli::commands::{add, init, list};
 use cli::config::Config;
 use cli::modfile::{self, Inserted};
+use cli::output::render_report;
 use cli::schema::{ItemFile, ItemKind, Registry, Releases};
 use cli::source::{DirSource, Source};
 
@@ -193,6 +194,14 @@ fn init_twice_keeps_user_edits() {
     );
     assert!(report.written.is_empty());
     assert_eq!(read(dir.path(), "src/ui/mod.rs"), modrs_before);
+
+    // `init` has no --overwrite flag: point at the command that does replace.
+    let printed = render_report(&report);
+    assert!(
+        printed.contains("src/ui/theme.rs (exists; use `ui add theme --overwrite` to replace)"),
+        "{printed}"
+    );
+    assert!(!printed.contains("use --overwrite"), "{printed}");
 }
 
 #[test]

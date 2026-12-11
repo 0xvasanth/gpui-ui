@@ -10,6 +10,9 @@ use crate::source::{Source, source_for};
 use crate::validate::is_ident;
 use crate::version::{Pick, pick_release};
 
+/// The registry item `init` installs.
+const THEME: &str = "theme";
+
 /// Sets a GPUI project up: writes the config, `mod.rs` and the theme.
 pub fn run(
     dir: &Path,
@@ -85,13 +88,10 @@ pub fn run_with(
         }
     }
 
-    let mut report = add::run_with(
-        &project.root,
-        &config,
-        source,
-        &["theme".to_string()],
-        false,
-    )?;
+    let mut report = add::run_with(&project.root, &config, source, &[THEME.to_string()], false)?;
+    // Re-running `init` never replaces the theme, and `init` has no
+    // --overwrite flag; `add` is the way to do it.
+    report.replace_with = Some(format!("{TOOL_NAME} add {THEME} --overwrite"));
     config_report.written.append(&mut report.written);
     config_report.skipped.append(&mut report.skipped);
     report.written = config_report.written;

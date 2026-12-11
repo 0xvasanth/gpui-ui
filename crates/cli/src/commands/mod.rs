@@ -24,6 +24,10 @@ pub struct Report {
     /// Existing files of dependencies the user didn't name. Never replaced,
     /// even with --overwrite, since they may hold the user's customizations.
     pub installed: Vec<PathBuf>,
+    /// The command that replaces a skipped file, when plain `--overwrite`
+    /// isn't it (`init` has no such flag; its theme is replaced through
+    /// `add theme --overwrite`).
+    pub replace_with: Option<String>,
     pub warnings: Vec<String>,
     pub manual_steps: Vec<String>,
     pub crate_deps: Vec<CrateDep>,
