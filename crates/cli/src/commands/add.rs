@@ -23,6 +23,9 @@ pub fn run(dir: &Path, items: &[String], overwrite: bool) -> anyhow::Result<Repo
 
 /// [`run`] with an explicit config and source.
 ///
+/// `overwrite` only applies to the items in `items`: files of dependencies
+/// pulled in along the way are never replaced once they exist.
+///
 /// Every file is fetched and rewritten before anything touches the disk, so a
 /// failed fetch leaves the project untouched.
 pub fn run_with(
@@ -39,7 +42,8 @@ pub fn run_with(
     let ui_dir = dir.join(&config.path);
 
     // Fetch + rewrite everything in memory first.
-    let mut files: Vec<(PathBuf, String)> = Vec::new();
+    // (path, text, whether the user named the item)
+    let mut files: Vec<(PathBuf, String, bool)> = Vec::new();
     for item in &resolved {
         for file in &item.files {
             let text = fetch_rewritten(
@@ -49,15 +53,22 @@ pub fn run_with(
                 &config.module,
                 &item.name,
             )?;
-            files.push((ui_dir.join(&file.target), text));
+            let named = items.contains(&item.name);
+            files.push((ui_dir.join(&file.target), text, named));
         }
     }
 
     let mut report = Report::default();
-    for (path, text) in files {
-        if path.exists() && !overwrite {
-            report.skipped.push(relative(dir, &path));
-            continue;
+    for (path, text, named) in files {
+        if path.exists() {
+            if !named {
+                report.installed.push(relative(dir, &path));
+                continue;
+            }
+            if !overwrite {
+                report.skipped.push(relative(dir, &path));
+                continue;
+            }
         }
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)

@@ -19,7 +19,11 @@ use crate::strip::strip_test_items;
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Report {
     pub written: Vec<PathBuf>,
+    /// Existing files of items the user asked for, left alone (no --overwrite).
     pub skipped: Vec<PathBuf>,
+    /// Existing files of dependencies the user didn't name. Never replaced,
+    /// even with --overwrite, since they may hold the user's customizations.
+    pub installed: Vec<PathBuf>,
     pub warnings: Vec<String>,
     pub manual_steps: Vec<String>,
     pub crate_deps: Vec<CrateDep>,

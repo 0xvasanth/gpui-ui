@@ -280,8 +280,10 @@ fn add_button_writes_rewritten_file() {
     assert!(!button.contains("crate::theme"));
     assert!(read(dir.path(), "src/ui/mod.rs").contains("pub mod button;"));
     assert!(report.written.contains(&PathBuf::from("src/ui/button.rs")));
-    // theme came along as a dependency but already exists.
-    assert_eq!(report.skipped, vec![PathBuf::from("src/ui/theme.rs")]);
+    // theme came along as a dependency but already exists: it is reported
+    // as installed, not as a skipped file to --overwrite.
+    assert_eq!(report.installed, vec![PathBuf::from("src/ui/theme.rs")]);
+    assert!(report.skipped.is_empty());
     assert!(report.manual_steps.is_empty());
 }
 
@@ -958,5 +960,90 @@ fn registry_bad_item_name_rejected() {
         },
         "Theme",
         "name",
+    );
+}
+
+// ---- --overwrite applies only to named items ----
+
+#[test]
+fn add_overwrite_leaves_dependency_files_alone() {
+    let dir = init_project();
+    add::run(dir.path(), &names(&["button"]), false).unwrap();
+    let theme = dir.path().join("src/ui/theme.rs");
+    let button = dir.path().join("src/ui/button.rs");
+    fs::write(&theme, "// my theme\n").unwrap();
+    fs::write(&button, "// my button\n").unwrap();
+
+    let report = add::run(dir.path(), &names(&["button"]), true).unwrap();
+
+    assert_eq!(fs::read_to_string(&theme).unwrap(), "// my theme\n");
+    assert!(
+        fs::read_to_string(&button)
+            .unwrap()
+            .contains("use crate::ui::theme::")
+    );
+    assert_eq!(report.written, vec![PathBuf::from("src/ui/button.rs")]);
+    assert_eq!(report.installed, vec![PathBuf::from("src/ui/theme.rs")]);
+    assert!(report.skipped.is_empty());
+}
+
+#[test]
+fn add_overwrite_replaces_dependency_when_named() {
+    // `add --all --overwrite` names every item, so everything is replaced.
+    let dir = init_project();
+    add::run(dir.path(), &names(&["button"]), false).unwrap();
+    let theme = dir.path().join("src/ui/theme.rs");
+    let button = dir.path().join("src/ui/button.rs");
+    fs::write(&theme, "// my theme\n").unwrap();
+    fs::write(&button, "// my button\n").unwrap();
+
+    let all: Vec<String> = list::run(dir.path())
+        .unwrap()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    let report = add::run(dir.path(), &all, true).unwrap();
+
+    assert_ne!(fs::read_to_string(&theme).unwrap(), "// my theme\n");
+    assert_ne!(fs::read_to_string(&button).unwrap(), "// my button\n");
+    assert!(report.installed.is_empty());
+    assert!(report.skipped.is_empty());
+}
+
+#[test]
+fn add_named_existing_without_overwrite_is_skipped_dependency_is_installed() {
+    let dir = init_project();
+    add::run(dir.path(), &names(&["button"]), false).unwrap();
+    let report = add::run(dir.path(), &names(&["button"]), false).unwrap();
+    assert_eq!(report.skipped, vec![PathBuf::from("src/ui/button.rs")]);
+    assert_eq!(report.installed, vec![PathBuf::from("src/ui/theme.rs")]);
+}
+
+#[test]
+fn add_output_has_no_overwrite_hint_for_dependencies() {
+    let dir = init_project();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_ui"))
+        .args(["add", "button"])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        stdout.contains("src/ui/theme.rs (already installed)"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("--overwrite"), "{stdout}");
+
+    // The hint stays for a file of an item the user named.
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_ui"))
+        .args(["add", "button"])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        stdout.contains("src/ui/button.rs (exists; use --overwrite to replace)"),
+        "{stdout}"
     );
 }

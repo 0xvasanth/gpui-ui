@@ -42,7 +42,8 @@ enum Command {
         /// Add every component in the registry.
         #[arg(long)]
         all: bool,
-        /// Replace files that already exist.
+        /// Replace existing files of the named components (files of
+        /// dependencies you didn't name are never replaced).
         #[arg(long)]
         overwrite: bool,
     },
@@ -157,6 +158,12 @@ fn print_report(report: &Report) {
                 safe(&path.display().to_string())
             );
         }
+    }
+    for path in &report.installed {
+        println!(
+            "kept     {} (already installed)",
+            safe(&path.display().to_string())
+        );
     }
     for warning in &report.warnings {
         println!("warning: {}", safe(warning));
