@@ -6,7 +6,7 @@
 //! generating `registry.json`; the CLI runs it again before `add` or `diff`
 //! fetch or write anything.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::bail;
 
@@ -100,7 +100,7 @@ pub fn check_tag(tag: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Fails, naming the item, unless every item has a valid name, every file
+/// Fails, naming the item, unless every item has a valid, unique name, every file
 /// source is a plain relative path (see [`is_source_path`]), every file
 /// target is a distinct `<ident>.rs` (not `mod.rs`) directly in the ui dir,
 /// every init function is a Rust path, and every crate dependency has a
@@ -108,12 +108,16 @@ pub fn check_tag(tag: &str) -> anyhow::Result<()> {
 /// `cargo add` commands for the user to run).
 pub fn validate_registry(registry: &Registry) -> anyhow::Result<()> {
     let mut targets: BTreeMap<&str, &str> = BTreeMap::new();
+    let mut names = BTreeSet::new();
     for item in &registry.items {
         let name = &item.name;
         if !is_item_name(name) {
             bail!(
                 "registry item `{name}` has an invalid name; names may only contain a-z, 0-9 and `-`"
             );
+        }
+        if !names.insert(name.as_str()) {
+            bail!("registry item `{name}` appears more than once; item names must be unique");
         }
         for file in &item.files {
             if !is_source_path(&file.source) {
@@ -289,6 +293,24 @@ mod tests {
         let json = std::fs::read_to_string(root.join("registry.json")).unwrap();
         let registry: Registry = serde_json::from_str(&json).unwrap();
         assert!(!registry.items.is_empty());
+        validate_registry(&registry).unwrap();
+    }
+
+    #[test]
+    fn duplicate_item_names_are_rejected() {
+        let mut registry = registry_with_dep("smallvec", "1");
+        let mut second = registry.items[0].clone();
+        second.files[0].target = "chart2.rs".into();
+        registry.items.push(second);
+        let e = validate_registry(&registry).unwrap_err();
+        let msg = format!("{e:#}");
+        assert!(
+            msg.contains("chart") && msg.contains("more than once"),
+            "{msg}"
+        );
+
+        // Distinct names with distinct targets are fine.
+        registry.items[1].name = "chart-two".into();
         validate_registry(&registry).unwrap();
     }
 
