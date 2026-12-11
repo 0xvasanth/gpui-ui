@@ -10,6 +10,11 @@ use crate::schema::{Registry, Release, Releases};
 const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 pub trait Source {
+    /// Whether `tag` selects a release. A local checkout has only its
+    /// working tree and ignores it.
+    fn supports_tags(&self) -> bool {
+        true
+    }
     fn releases(&self) -> Result<Releases>;
     fn registry(&self, tag: &str) -> Result<Registry>;
     fn file(&self, tag: &str, path: &str) -> Result<String>;
@@ -72,6 +77,10 @@ impl DirSource {
 }
 
 impl Source for DirSource {
+    fn supports_tags(&self) -> bool {
+        false
+    }
+
     fn releases(&self) -> Result<Releases> {
         let reg = self.registry("local")?;
         Ok(Releases {

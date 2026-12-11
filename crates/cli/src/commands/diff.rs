@@ -42,6 +42,9 @@ pub fn run_with(
     against: Option<&str>,
 ) -> anyhow::Result<Vec<FileDiff>> {
     ensure_contained(&config.path, "configured `path`")?;
+    if against.is_some() && !source.supports_tags() {
+        bail!("--against needs a remote registry; a local registry has only its working tree");
+    }
     let tag = against.unwrap_or(&config.registry_version);
     let registry = source.registry(tag)?;
     validate_registry(&registry)?;

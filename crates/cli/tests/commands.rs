@@ -942,6 +942,30 @@ fn diff_shows_user_edit() {
 }
 
 #[test]
+fn diff_against_with_local_registry_errors_without_comparing() {
+    let dir = init_project();
+    let config = Config::load(dir.path()).unwrap();
+    let source = CountingSource {
+        inner: DirSource { root: repo_root() },
+        calls: Cell::new(0),
+    };
+    let err = diff::run_with(dir.path(), &config, &source, None, Some("v0.0.9")).unwrap_err();
+    assert_eq!(
+        format!("{err:#}"),
+        "--against needs a remote registry; a local registry has only its working tree"
+    );
+    assert_eq!(source.calls.get(), 0, "nothing fetched or compared");
+    // Through `run` (local path registry in ui.toml) too.
+    let err = diff::run(dir.path(), None, Some("v0.0.9")).unwrap_err();
+    assert!(
+        format!("{err:#}").contains("--against needs a remote registry"),
+        "{err:#}"
+    );
+    // Without --against, the working tree is the configured registry.
+    diff::run_with(dir.path(), &config, &source, None, None).unwrap();
+}
+
+#[test]
 fn diff_skips_not_installed_items() {
     // init installs theme only; button was never added.
     let dir = init_project();
@@ -1888,6 +1912,9 @@ struct CountingSource {
 }
 
 impl Source for CountingSource {
+    fn supports_tags(&self) -> bool {
+        self.inner.supports_tags()
+    }
     fn releases(&self) -> Result<Releases> {
         self.calls.set(self.calls.get() + 1);
         self.inner.releases()
