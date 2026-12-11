@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use anyhow::{Context, Result, anyhow, bail};
+use cli::rewrite::{PathKind, PathUse, registry_paths};
 use cli::schema::{CrateDep, ItemFile, ItemKind, Registry, RegistryItem};
 use cli::validate::validate_registry;
 use serde::Deserialize;
@@ -40,6 +41,7 @@ pub fn generate(repo_root: &Path) -> Result<Registry> {
     }
 
     let mut items = Vec::new();
+    let mut bodies = Vec::new();
     for item in &manifest.item {
         for dep in &item.registry_deps {
             if !names.contains(dep.as_str()) {
@@ -52,7 +54,7 @@ pub fn generate(repo_root: &Path) -> Result<Registry> {
             let path = repo_root.join(&source);
             let body = std::fs::read_to_string(&path)
                 .with_context(|| format!("item `{}`: missing source file {source}", item.name))?;
-            check_imports(&source, &body)?;
+            bodies.push((item.name.clone(), source.clone(), body));
             files.push(ItemFile {
                 source,
                 target: f.target.clone(),
@@ -68,6 +70,7 @@ pub fn generate(repo_root: &Path) -> Result<Registry> {
         });
     }
     check_cycles(&items)?;
+    check_paths(&items, &bodies)?;
 
     let registry = Registry {
         schema: 1,
@@ -80,31 +83,88 @@ pub fn generate(repo_root: &Path) -> Result<Registry> {
     Ok(registry)
 }
 
-/// Rejects `crate::{` and `super::`. Scanning stops at the first
-/// `#[cfg(test)]` line, so `use super::*;` is fine in test modules.
-fn check_imports(file: &str, body: &str) -> Result<()> {
-    for (idx, line) in body.lines().enumerate() {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("#[cfg(test)]") {
-            break;
-        }
-        if trimmed.starts_with("//") {
-            continue;
-        }
-        if line.contains("crate::{") {
-            bail!(
-                "{file}:{}: grouped `crate::{{...}}` import; use full `crate::theme...` paths",
-                idx + 1
-            );
-        }
-        if line.contains("super::") {
-            bail!(
-                "{file}:{}: `super::` import; use full `crate::...` paths",
-                idx + 1
-            );
+/// Checks the `crate::` and `super::` paths of every registry source
+/// (`bodies` holds `(item, source path, text)`), outside the `#[cfg(test)]`
+/// items that are stripped before copying:
+///
+/// - Only `crate::theme…` and `crate::components::<module>…` are allowed:
+///   they are the forms the CLI rewrites for the user's ui module. Anything
+///   else would be copied unchanged and not resolve in the user's crate.
+/// - `super::` is rejected: it points elsewhere once the file is copied.
+/// - The item providing a referenced module (`theme.rs`, `<module>.rs`) must
+///   be the item itself or in its transitive `registry_deps`, so `add`
+///   installs it too.
+///
+/// Every problem is reported, each with its file and line.
+fn check_paths(items: &[RegistryItem], bodies: &[(String, String, String)]) -> Result<()> {
+    let provider: BTreeMap<&str, &str> = items
+        .iter()
+        .flat_map(|item| {
+            item.files
+                .iter()
+                .filter_map(move |f| Some((f.target.strip_suffix(".rs")?, item.name.as_str())))
+        })
+        .collect();
+
+    let mut problems = Vec::new();
+    for (item, file, body) in bodies {
+        let deps = transitive_deps(items, item);
+        let uses = registry_paths(body).with_context(|| format!("item `{item}`: {file}"))?;
+        for PathUse { line, kind } in uses {
+            let at = format!("{file}:{line}");
+            let (module, path) = match kind {
+                PathKind::Super => {
+                    problems.push(format!(
+                        "{at}: `super::` path; use a full `crate::theme…` or `crate::components::<name>…` path"
+                    ));
+                    continue;
+                }
+                PathKind::Unsupported(path) => {
+                    problems.push(format!(
+                        "{at}: `{path}` can't be rewritten for the user's crate; only `crate::theme…` and `crate::components::<name>…` paths are allowed (no grouped `{{…}}` or `*` imports)"
+                    ));
+                    continue;
+                }
+                PathKind::Theme => ("theme".to_string(), "crate::theme".to_string()),
+                PathKind::Component(name) => {
+                    let path = format!("crate::components::{name}");
+                    (name, path)
+                }
+            };
+            match provider.get(module.as_str()) {
+                None => problems.push(format!(
+                    "{at}: `{path}`: no registry item installs `{module}.rs`"
+                )),
+                Some(dep) if *dep != item && !deps.contains(*dep) => problems.push(format!(
+                    "{at}: item `{item}` uses `{path}` but `{dep}` is not in its registry_deps (directly or transitively)"
+                )),
+                Some(_) => {}
+            }
         }
     }
+    if !problems.is_empty() {
+        bail!("{}", problems.join("\n"));
+    }
     Ok(())
+}
+
+/// Names of every item `name` depends on, directly or not.
+fn transitive_deps<'a>(items: &'a [RegistryItem], name: &str) -> BTreeSet<&'a str> {
+    let by_name: BTreeMap<&str, &RegistryItem> =
+        items.iter().map(|i| (i.name.as_str(), i)).collect();
+    let mut seen = BTreeSet::new();
+    let mut stack: Vec<&str> = by_name
+        .get(name)
+        .map(|i| i.registry_deps.iter().map(String::as_str).collect())
+        .unwrap_or_default();
+    while let Some(dep) = stack.pop() {
+        if let Some(item) = by_name.get(dep)
+            && seen.insert(item.name.as_str())
+        {
+            stack.extend(item.registry_deps.iter().map(String::as_str));
+        }
+    }
+    seen
 }
 
 fn check_cycles(items: &[RegistryItem]) -> Result<()> {
@@ -391,5 +451,154 @@ crate_deps = []
         let m = MANIFEST.replace("name = \"button\"", "name = \"Big Button\"");
         let e = generate_with(&m);
         assert!(e.contains("Big Button") && e.contains("name"), "{e}");
+    }
+
+    fn reject(button: &str) -> String {
+        let dir = repo(
+            MANIFEST,
+            &[
+                ("src/theme.rs", "pub fn init() {}\n"),
+                ("src/components/button.rs", button),
+            ],
+        );
+        err(generate(dir.path()))
+    }
+
+    #[test]
+    fn crate_paths_rewrite_cannot_handle_are_rejected() {
+        for (src, line, shown) in [
+            (
+                "use crate::components::{button, input};\n",
+                1,
+                "crate::components::{…}",
+            ),
+            (
+                "// x\n\nuse crate::components::*;\n",
+                3,
+                "crate::components::*",
+            ),
+            ("use crate::utils::helper;\n", 1, "crate::utils"),
+            (
+                "fn f() {\n    crate :: {theme::init}(cx);\n}\n",
+                2,
+                "crate::{…}",
+            ),
+            ("pub use crate::components;\n", 1, "crate::components"),
+        ] {
+            let e = reject(src);
+            assert!(
+                e.contains(&format!("src/components/button.rs:{line}:")) && e.contains(shown),
+                "{src:?}: {e}"
+            );
+        }
+    }
+
+    #[test]
+    fn super_after_a_test_item_is_rejected() {
+        // The old line scan stopped at the first `#[cfg(test)]` line.
+        let e = reject("#[cfg(test)]\nfn helper() {}\n\nuse super::x;\n");
+        assert!(
+            e.contains("src/components/button.rs:4:") && e.contains("super::"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn all_bad_paths_are_reported() {
+        let e = reject("use crate::utils::a;\nuse super::b;\n");
+        assert!(
+            e.contains("button.rs:1:") && e.contains("button.rs:2:"),
+            "{e}"
+        );
+    }
+
+    const THREE: &str = r#"
+[[item]]
+name = "theme"
+kind = "theme"
+files = [{ source = "src/theme.rs", target = "theme.rs" }]
+
+[[item]]
+name = "text-input"
+kind = "component"
+files = [{ source = "src/components/input.rs", target = "input.rs" }]
+registry_deps = ["theme"]
+
+[[item]]
+name = "button"
+kind = "component"
+files = [{ source = "src/components/button.rs", target = "button.rs" }]
+registry_deps = ["theme"]
+
+[[item]]
+name = "form"
+kind = "component"
+files = [{ source = "src/components/form.rs", target = "form.rs" }]
+registry_deps = ["button"]
+"#;
+
+    fn three(input: &str, button: &str, form: &str) -> Result<Registry> {
+        let dir = repo(
+            THREE,
+            &[
+                ("src/theme.rs", "use crate::theme::Theme;\n"),
+                ("src/components/input.rs", input),
+                ("src/components/button.rs", button),
+                ("src/components/form.rs", form),
+            ],
+        );
+        generate(dir.path())
+    }
+
+    #[test]
+    fn component_path_must_be_a_registry_dep() {
+        let e = err(three("", "use crate::components::input::Input;\n", ""));
+        assert!(
+            e.contains("`button`") && e.contains("`text-input`") && e.contains("button.rs:1"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn transitive_and_own_component_paths_are_allowed() {
+        // form -> button -> theme: form may use theme and button; button
+        // may name its own module.
+        three(
+            "",
+            "use crate::components::button::Button;\n",
+            "use crate::theme::Theme;\nuse crate::components::button::Button;\n",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn theme_path_needs_theme_dep() {
+        let m = THREE.replace(
+            "registry_deps = [\"theme\"]\n\n[[item]]\nname = \"button\"",
+            "registry_deps = []\n\n[[item]]\nname = \"button\"",
+        );
+        let dir = repo(
+            &m,
+            &[
+                ("src/theme.rs", ""),
+                ("src/components/input.rs", "use crate::theme::Theme;\n"),
+                ("src/components/button.rs", ""),
+                ("src/components/form.rs", ""),
+            ],
+        );
+        let e = err(generate(dir.path()));
+        assert!(e.contains("`text-input`") && e.contains("`theme`"), "{e}");
+    }
+
+    #[test]
+    fn unknown_component_module_is_rejected() {
+        let e = err(three("", "", "use crate::components::nope::X;\n"));
+        assert!(e.contains("form.rs:1") && e.contains("nope"), "{e}");
+    }
+
+    #[test]
+    fn real_registry_passes() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        generate(root).unwrap();
     }
 }

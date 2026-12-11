@@ -23,6 +23,18 @@ pub fn strip_test_items(source: &str) -> anyhow::Result<String> {
         .into_iter()
         .collect();
 
+    let mut out = source.to_string();
+    for range in test_item_ranges(&tokens).into_iter().rev() {
+        let range = widen(&out, range);
+        out.replace_range(range, "");
+    }
+    Ok(out)
+}
+
+/// Byte ranges of the top-level `#[cfg(test)]` items in `tokens` (a whole
+/// file), each from its first attribute to its last token, in order. These
+/// are exactly the items [`strip_test_items`] removes.
+pub(crate) fn test_item_ranges(tokens: &[TokenTree]) -> Vec<Range<usize>> {
     let mut removals: Vec<Range<usize>> = Vec::new();
     let mut i = 0;
     // Start of the run of outer attributes the current token belongs to.
@@ -43,7 +55,7 @@ pub fn strip_test_items(source: &str) -> anyhow::Result<String> {
             i += 2;
             continue;
         }
-        let item_end = item_end(&tokens, i);
+        let item_end = item_end(tokens, i);
         if is_test {
             let start = attrs_start.expect("set with is_test");
             let end = tokens[item_end - 1].span().byte_range().end;
@@ -53,13 +65,7 @@ pub fn strip_test_items(source: &str) -> anyhow::Result<String> {
         is_test = false;
         i = item_end;
     }
-
-    let mut out = source.to_string();
-    for range in removals.into_iter().rev() {
-        let range = widen(&out, range);
-        out.replace_range(range, "");
-    }
-    Ok(out)
+    removals
 }
 
 /// `#[...]` (not `#![...]`) at the start of `tokens`: returns the bracket group.

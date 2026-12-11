@@ -13,7 +13,7 @@ use std::ops::Range;
 use std::str::FromStr;
 
 use anyhow::anyhow;
-use proc_macro2::{Spacing, TokenStream, TokenTree};
+use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
 
 pub fn rewrite(source: &str, module: &str) -> anyhow::Result<String> {
     let tokens =
@@ -64,6 +64,103 @@ fn collect_edits(tokens: TokenStream, module: &str, edits: &mut Vec<(Range<usize
             }
             _ => i += 1,
         }
+    }
+}
+
+/// A path in a registry source that [`rewrite`] cares about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PathUse {
+    /// 1-based line of the path's first token.
+    pub line: usize,
+    pub kind: PathKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PathKind {
+    /// `crate::theme…`
+    Theme,
+    /// `crate::components::<name>…`
+    Component(String),
+    /// Any other `crate::` path (`crate::{…}`, `crate::components::{…}`,
+    /// `crate::components::*`, `crate::utils…`); [`rewrite`] leaves these
+    /// unchanged, so they would not resolve in the user's crate. Holds the
+    /// path as far as it was read, e.g. `crate::components::{…}`.
+    Unsupported(String),
+    /// `super::…`, which points somewhere else once the file is copied.
+    Super,
+}
+
+/// Every `crate::` and `super::` path in `source`, outside the top-level
+/// `#[cfg(test)]` items that are stripped before copying. Comments, doc
+/// comments and strings never match.
+pub fn registry_paths(source: &str) -> anyhow::Result<Vec<PathUse>> {
+    let tokens: Vec<TokenTree> = TokenStream::from_str(source)
+        .map_err(|e| anyhow!("could not parse Rust source: {e}"))?
+        .into_iter()
+        .collect();
+    let tests = crate::strip::test_item_ranges(&tokens);
+    let mut uses = Vec::new();
+    collect_paths(&tokens, &mut uses);
+    uses.retain(|(at, _)| !tests.iter().any(|r| r.contains(at)));
+    Ok(uses.into_iter().map(|(_, path)| path).collect())
+}
+
+fn collect_paths(tokens: &[TokenTree], uses: &mut Vec<(usize, PathUse)>) {
+    for (i, token) in tokens.iter().enumerate() {
+        if let TokenTree::Group(group) = token {
+            let inner: Vec<TokenTree> = group.stream().into_iter().collect();
+            collect_paths(&inner, uses);
+            continue;
+        }
+        let rest = &tokens[i + 1..];
+        let kind = if is_ident(token, "super") && is_path_sep(rest) {
+            PathKind::Super
+        } else if is_ident(token, "crate") && is_path_sep(rest) {
+            crate_path_kind(&rest[2..])
+        } else {
+            continue;
+        };
+        let span = token.span();
+        uses.push((
+            span.byte_range().start,
+            PathUse {
+                line: span.start().line,
+                kind,
+            },
+        ));
+    }
+}
+
+/// Classifies a `crate::` path from the tokens after `crate::`, matching
+/// exactly the forms [`collect_edits`] rewrites.
+fn crate_path_kind(tokens: &[TokenTree]) -> PathKind {
+    match tokens {
+        [first, ..] if is_ident(first, "theme") => PathKind::Theme,
+        [first, rest @ ..] if is_ident(first, "components") && is_path_sep(rest) => {
+            match &rest[2..] {
+                [TokenTree::Ident(name), ..] => PathKind::Component(name.to_string()),
+                [next, ..] => PathKind::Unsupported(format!("crate::components::{}", shown(next))),
+                [] => PathKind::Unsupported("crate::components::".into()),
+            }
+        }
+        [first, ..] if is_ident(first, "components") => {
+            PathKind::Unsupported("crate::components".into())
+        }
+        [next, ..] => PathKind::Unsupported(format!("crate::{}", shown(next))),
+        [] => PathKind::Unsupported("crate::".into()),
+    }
+}
+
+/// A token as shown in an error: groups are abbreviated to `{…}` etc.
+fn shown(token: &TokenTree) -> String {
+    match token {
+        TokenTree::Group(g) => match g.delimiter() {
+            Delimiter::Brace => "{…}".into(),
+            Delimiter::Bracket => "[…]".into(),
+            Delimiter::Parenthesis => "(…)".into(),
+            Delimiter::None => "…".into(),
+        },
+        other => other.to_string(),
     }
 }
 
@@ -249,5 +346,90 @@ pub fn render(cx: &mut App) {
         assert!(out.contains("crate::ui::theme::"));
         out.parse::<proc_macro2::TokenStream>()
             .expect("output still lexes");
+    }
+
+    fn kinds(source: &str) -> Vec<(usize, PathKind)> {
+        registry_paths(source)
+            .unwrap()
+            .into_iter()
+            .map(|p| (p.line, p.kind))
+            .collect()
+    }
+
+    #[test]
+    fn registry_paths_classifies_supported_forms() {
+        let src = "\
+use crate::theme::{ActiveTheme, Theme};
+use crate::components::button::Button;
+fn f() { crate::theme::init(cx); crate :: components :: input::Input::new(); }
+";
+        assert_eq!(
+            kinds(src),
+            vec![
+                (1, PathKind::Theme),
+                (2, PathKind::Component("button".into())),
+                (3, PathKind::Theme),
+                (3, PathKind::Component("input".into())),
+            ]
+        );
+    }
+
+    #[test]
+    fn registry_paths_flags_forms_rewrite_cannot_handle() {
+        let src = "\
+use crate::{theme::ActiveTheme};
+use crate::components::{button, input};
+use crate::components::*;
+use crate::utils::helper;
+fn f() { let x = crate::components; }
+use super::sibling;
+";
+        assert_eq!(
+            kinds(src),
+            vec![
+                (1, PathKind::Unsupported("crate::{…}".into())),
+                (2, PathKind::Unsupported("crate::components::{…}".into())),
+                (3, PathKind::Unsupported("crate::components::*".into())),
+                (4, PathKind::Unsupported("crate::utils".into())),
+                (5, PathKind::Unsupported("crate::components".into())),
+                (6, PathKind::Super),
+            ]
+        );
+    }
+
+    #[test]
+    fn registry_paths_ignores_comments_strings_visibility_and_test_items() {
+        let src = "\
+//! crate::utils
+// crate::{x}
+pub(crate) fn f() { let s = \"super::x crate::utils\"; }
+pub(super) struct S;
+impl S {
+    #[cfg(test)]
+    fn nested() { super::x(); }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::utils::x;
+}
+";
+        // A nested `#[cfg(test)]` item is copied, so it still counts.
+        assert_eq!(kinds(src), vec![(7, PathKind::Super)]);
+    }
+
+    #[test]
+    fn registry_paths_real_sources_are_supported() {
+        for src in [
+            include_str!("../../registry/src/theme.rs"),
+            include_str!("../../registry/src/components/button.rs"),
+        ] {
+            for path in registry_paths(src).unwrap() {
+                assert!(
+                    matches!(path.kind, PathKind::Theme | PathKind::Component(_)),
+                    "{path:?}"
+                );
+            }
+        }
     }
 }
