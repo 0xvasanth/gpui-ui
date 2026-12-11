@@ -8,11 +8,45 @@ use crate::commands::Report;
 use crate::consts::CONFIG_FILE;
 
 fn is_unsafe(c: char) -> bool {
-    c.is_control() && c != '\n' && c != '\t'
+    (c.is_control() && c != '\n' && c != '\t') || is_format(c)
+}
+
+/// Unicode format characters (general category `Cf`, as of Unicode 16):
+/// bidi controls that reorder what is shown ("Trojan Source"), zero-width
+/// and invisible characters, and tag characters. U+200D (zero-width joiner)
+/// is left out: it holds emoji sequences together and moves nothing.
+fn is_format(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00ad}'
+            | '\u{0600}'..='\u{0605}'
+            | '\u{061c}'
+            | '\u{06dd}'
+            | '\u{070f}'
+            | '\u{0890}'..='\u{0891}'
+            | '\u{08e2}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200c}'
+            | '\u{200e}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206f}'
+            | '\u{feff}'
+            | '\u{fff9}'..='\u{fffb}'
+            | '\u{110bd}'
+            | '\u{110cd}'
+            | '\u{13430}'..='\u{1343f}'
+            | '\u{1bca0}'..='\u{1bca3}'
+            | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0001}'
+            | '\u{e0020}'..='\u{e007f}'
+    )
 }
 
 /// Replaces control characters (C0 incl. ESC and `\r`, DEL, C1) other than
-/// `\n` and `\t` with visible escapes, so remote text can't drive the terminal.
+/// `\n` and `\t`, and Unicode format characters such as bidi overrides, with
+/// visible escapes, so remote text can't drive the terminal or reorder what
+/// it shows.
 pub fn sanitize_for_terminal(s: &str) -> Cow<'_, str> {
     if !s.chars().any(is_unsafe) {
         return Cow::Borrowed(s);
@@ -113,6 +147,48 @@ mod tests {
             sanitize_for_terminal("\u{9b}31m\u{80}"),
             "\\u{9b}31m\\u{80}"
         );
+    }
+
+    #[test]
+    fn bidi_and_format_controls_become_visible() {
+        // "Trojan Source": an RLO/PDI pair reorders what the terminal shows.
+        assert_eq!(
+            sanitize_for_terminal("ok\u{202e}evil\u{2069}"),
+            "ok\\u{202e}evil\\u{2069}"
+        );
+        for c in [
+            '\u{061c}',
+            '\u{200e}',
+            '\u{200f}',
+            '\u{202a}',
+            '\u{202b}',
+            '\u{202c}',
+            '\u{202d}',
+            '\u{202e}',
+            '\u{2066}',
+            '\u{2067}',
+            '\u{2068}',
+            '\u{2069}',
+            // Other format characters: zero-width space, word joiner, BOM,
+            // Arabic number sign, interlinear annotation, tag characters.
+            '\u{200b}',
+            '\u{2060}',
+            '\u{feff}',
+            '\u{0600}',
+            '\u{fff9}',
+            '\u{e0041}',
+        ] {
+            let shown = sanitize_for_terminal(&format!("a{c}b")).into_owned();
+            assert_eq!(
+                shown,
+                format!("a\\u{{{:x}}}b", c as u32),
+                "U+{:04X}",
+                c as u32
+            );
+        }
+        // A zero-width joiner holds emoji sequences together; it is kept.
+        let family = "\u{1f468}\u{200d}\u{1f469}";
+        assert_eq!(sanitize_for_terminal(family), family);
     }
 
     #[test]
