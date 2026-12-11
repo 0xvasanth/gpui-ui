@@ -90,22 +90,27 @@ pub fn run_with(
     let mut text = original.clone();
     let mut manual = Vec::new();
     for item in &resolved {
-        for file in &item.files {
-            let module = Path::new(&file.target)
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .ok_or_else(|| anyhow!("invalid target `{}` in `{}`", file.target, item.name))?;
-            match modfile::insert(&text, module, item.init.as_deref()) {
-                Inserted::Updated {
-                    text: updated,
-                    manual: missing,
-                } => {
-                    text = updated;
-                    manual.extend(missing);
-                }
-                Inserted::Unchanged => {}
-                Inserted::NoMarkers { lines } => manual.extend(lines),
+        // A `pub mod` line per file, the init call once per item.
+        let modules = item
+            .files
+            .iter()
+            .map(|file| {
+                Path::new(&file.target)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .ok_or_else(|| anyhow!("invalid target `{}` in `{}`", file.target, item.name))
+            })
+            .collect::<anyhow::Result<Vec<&str>>>()?;
+        match modfile::insert_item(&text, &modules, item.init.as_deref()) {
+            Inserted::Updated {
+                text: updated,
+                manual: missing,
+            } => {
+                text = updated;
+                manual.extend(missing);
             }
+            Inserted::Unchanged => {}
+            Inserted::NoMarkers { lines } => manual.extend(lines),
         }
     }
     if !existed || text != original {

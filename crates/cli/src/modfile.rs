@@ -53,12 +53,20 @@ pub enum Inserted {
 /// line only needs its own marker: a line whose marker is missing is handed
 /// back, and the other is still inserted.
 pub fn insert(modrs: &str, module: &str, init: Option<&str>) -> Inserted {
+    insert_item(modrs, &[module], init)
+}
+
+/// [`insert`] for one registry item: a `pub mod` line for each of its
+/// `modules` (one per file) and its `init` call once.
+pub fn insert_item(modrs: &str, modules: &[&str], init: Option<&str>) -> Inserted {
     let mut lines: Vec<String> = modrs.lines().map(str::to_string).collect();
     let any_line = |matches: &dyn Fn(&str) -> bool| lines.iter().any(|l| matches(statement(l)));
 
     let mut wanted = Vec::new();
-    if !any_line(&|stmt| declares_module(stmt, module)) {
-        wanted.push((format!("pub mod {module};"), modules_marker()));
+    for module in modules {
+        if !any_line(&|stmt| declares_module(stmt, module)) {
+            wanted.push((format!("pub mod {module};"), modules_marker()));
+        }
     }
     if let Some(init) = init
         && !any_line(&|stmt| calls_init(stmt, init))

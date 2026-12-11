@@ -2023,3 +2023,52 @@ fn init_matches_the_gpui_cargo_resolves() {
     init_from(dir.path(), &source, &Options::default()).unwrap();
     assert_eq!(Config::load(dir.path()).unwrap().registry_version, "v-03");
 }
+
+#[test]
+fn add_item_with_several_files_handles_init_once() {
+    let dir = init_project();
+    let modrs = dir.path().join("src/ui/mod.rs");
+    let without_init_marker = read(dir.path(), "src/ui/mod.rs").replace("    // ui:init\n", "");
+    fs::write(&modrs, &without_init_marker).unwrap();
+
+    // button with two files and an init.
+    let source = EditedSource::new(|r| {
+        let button = item_mut(r, "button");
+        let source = button.files[0].source.clone();
+        button.files.push(ItemFile {
+            source,
+            target: "button_group.rs".into(),
+        });
+        button.init = Some("button::init".into());
+    });
+    let config = Config::load(dir.path()).unwrap();
+    let report = add::run_with(dir.path(), &config, &source, &names(&["button"]), false).unwrap();
+
+    let after = read(dir.path(), "src/ui/mod.rs");
+    assert!(
+        after.contains("pub mod button;\npub mod button_group;\n"),
+        "{after}"
+    );
+    assert_eq!(
+        report.manual_steps,
+        vec!["Add `button::init(cx);` to src/ui/mod.rs".to_string()]
+    );
+
+    // With the marker back, the init call is inserted exactly once.
+    fs::write(
+        &modrs,
+        read(dir.path(), "src/ui/mod.rs").replace(
+            "pub fn init(cx: &mut gpui::App) {\n",
+            "pub fn init(cx: &mut gpui::App) {\n    // ui:init\n",
+        ),
+    )
+    .unwrap();
+    let report = add::run_with(dir.path(), &config, &source, &names(&["button"]), false).unwrap();
+    assert!(report.manual_steps.is_empty(), "{:?}", report.manual_steps);
+    assert_eq!(
+        read(dir.path(), "src/ui/mod.rs")
+            .matches("button::init(cx);")
+            .count(),
+        1
+    );
+}
