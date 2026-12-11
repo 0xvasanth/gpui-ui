@@ -17,4 +17,5 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace -- -D warnings
       - run: cargo test --workspace
+      - run: cargo test -p cli --test e2e -- --ignored
       - run: cargo xtask registry --check
