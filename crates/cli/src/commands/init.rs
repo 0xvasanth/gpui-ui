@@ -13,24 +13,28 @@ use crate::version::{Pick, pick_release};
 /// The registry item `init` installs.
 const THEME: &str = "theme";
 
+/// `init`'s optional flags.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Options<'a> {
+    /// `--module`: checked against the path; derived from it when `None`.
+    pub module: Option<&'a str>,
+    /// `--registry-version`: use this tag instead of picking one.
+    pub registry_version: Option<&'a str>,
+    /// `--force`: overwrite an existing ui.toml with different settings.
+    pub force: bool,
+    /// `--nearest`: use the nearest release when none matches the gpui
+    /// dependency.
+    pub nearest: bool,
+}
+
 /// Sets a GPUI project up: writes the config, `mod.rs` and the theme.
 pub fn run(
     dir: &Path,
     registry: &str,
     path: &Path,
-    module: Option<&str>,
-    registry_version: Option<&str>,
-    force: bool,
+    options: &Options<'_>,
 ) -> anyhow::Result<Report> {
-    run_with(
-        dir,
-        registry,
-        source_for(registry).as_ref(),
-        path,
-        module,
-        registry_version,
-        force,
-    )
+    run_with(dir, registry, source_for(registry).as_ref(), path, options)
 }
 
 /// [`run`] with an explicit source.
@@ -39,10 +43,14 @@ pub fn run_with(
     registry: &str,
     source: &dyn Source,
     path: &Path,
-    module: Option<&str>,
-    registry_version: Option<&str>,
-    force: bool,
+    options: &Options<'_>,
 ) -> anyhow::Result<Report> {
+    let Options {
+        module,
+        registry_version,
+        force,
+        nearest,
+    } = *options;
     let (path, module) = locate(path, module)?;
     let project = detect(dir)?;
     ensure_no_module_file(&project.root, &path)?;
@@ -56,7 +64,7 @@ pub fn run_with(
                 .with_context(|| format!("registry version `{explicit}` is not available"))?;
             explicit.to_string()
         }
-        None => pick_tag(source, &project.gpui, force, &mut warnings)?,
+        None => pick_tag(source, &project.gpui, nearest, &mut warnings)?,
     };
 
     let config = Config {
@@ -196,7 +204,7 @@ fn module_steps(module: &str) -> Vec<String> {
 fn pick_tag(
     source: &dyn Source,
     gpui: &GpuiDep,
-    force: bool,
+    nearest: bool,
     warnings: &mut Vec<String>,
 ) -> anyhow::Result<String> {
     let releases = source.releases()?;
@@ -206,21 +214,20 @@ fn pick_tag(
             warnings.push(warning);
             release.tag
         }
-        Pick::NoMatch { nearest: Some(n) } if force => {
+        Pick::NoMatch { nearest: Some(n) } if nearest => {
             warnings.push(format!(
-                "no release matches your gpui dependency; using nearest {} (tested against gpui {}) because of --force",
+                "no release matches your gpui dependency; using nearest {} (tested against gpui {}) because of --nearest",
                 n.tag, n.gpui
             ));
             n.tag
         }
-        Pick::NoMatch { nearest } => {
-            let nearest = match nearest {
-                Some(n) => format!("nearest release is {} (gpui {})", n.tag, n.gpui),
-                None => "no releases published".to_string(),
-            };
-            bail!(
-                "no registry release matches your gpui dependency; {nearest}. Pass --registry-version <tag> to choose one (or --force to use the nearest)"
-            );
-        }
+        Pick::NoMatch { nearest: Some(n) } => bail!(
+            "no registry release matches your gpui dependency; nearest release is {} (gpui {}). Pass --nearest to use it, or --registry-version <tag> to choose one",
+            n.tag,
+            n.gpui
+        ),
+        Pick::NoMatch { nearest: None } => bail!(
+            "no registry release matches your gpui dependency; no releases published. Pass --registry-version <tag> to choose one"
+        ),
     })
 }

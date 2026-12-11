@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow};
+use cli::commands::init::Options;
 use cli::commands::{add, init, list};
 use cli::config::Config;
 use cli::modfile::{self, Inserted};
@@ -37,9 +38,10 @@ fn init_project() -> tempfile::TempDir {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        Some("crate::ui"),
-        None,
-        false,
+        &Options {
+            module: Some("crate::ui"),
+            ..Options::default()
+        },
     )
     .unwrap();
     dir
@@ -179,9 +181,10 @@ fn init_writes_config_theme_and_mod() {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        Some("crate::ui"),
-        None,
-        false,
+        &Options {
+            module: Some("crate::ui"),
+            ..Options::default()
+        },
     )
     .unwrap();
 
@@ -220,9 +223,10 @@ fn init_twice_keeps_user_edits() {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        Some("crate::ui"),
-        None,
-        false,
+        &Options {
+            module: Some("crate::ui"),
+            ..Options::default()
+        },
     )
     .unwrap();
 
@@ -255,9 +259,10 @@ fn init_without_gpui_errors() {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        Some("crate::ui"),
-        None,
-        false,
+        &Options {
+            module: Some("crate::ui"),
+            ..Options::default()
+        },
     )
     .unwrap_err();
     assert!(format!("{err:#}").contains("gpui"), "{err:#}");
@@ -277,27 +282,58 @@ fn init_with_unmatched_gpui_errors_naming_nearest() {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        Some("crate::ui"),
-        None,
-        false,
+        &Options {
+            module: Some("crate::ui"),
+            ..Options::default()
+        },
     )
     .unwrap_err();
     let msg = format!("{err:#}");
     assert!(msg.contains("local"), "{msg}");
-    assert!(msg.contains("--registry-version"), "{msg}");
+    assert!(
+        msg.contains("--nearest") && msg.contains("--registry-version"),
+        "{msg}"
+    );
+    assert!(!msg.contains("--force"), "{msg}");
     assert!(!dir.path().join("ui.toml").exists());
 
-    // `--force` falls back to the nearest release, with a warning.
+    // `--force` only overwrites a differing ui.toml; it never picks an
+    // untested release.
+    let err = init::run(
+        dir.path(),
+        &registry_arg(),
+        Path::new("src/ui"),
+        &Options {
+            module: Some("crate::ui"),
+            force: true,
+            ..Options::default()
+        },
+    )
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("no registry release matches"), "{msg}");
+    assert!(!dir.path().join("ui.toml").exists());
+    assert!(!dir.path().join("src").exists());
+
+    // `--nearest` falls back to the nearest release, with a warning.
     let report = init::run(
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        Some("crate::ui"),
-        None,
-        true,
+        &Options {
+            module: Some("crate::ui"),
+            nearest: true,
+            ..Options::default()
+        },
     )
     .unwrap();
-    assert_eq!(report.warnings.len(), 1);
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("--nearest"),
+        "{:?}",
+        report.warnings
+    );
+    assert_eq!(Config::load(dir.path()).unwrap().registry_version, "local");
     assert!(dir.path().join("src/ui/theme.rs").is_file());
 }
 
@@ -308,9 +344,11 @@ fn init_explicit_registry_version_wins() {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        Some("crate::ui"),
-        Some("v9.9.9"),
-        false,
+        &Options {
+            module: Some("crate::ui"),
+            registry_version: Some("v9.9.9"),
+            ..Options::default()
+        },
     )
     .unwrap();
     assert_eq!(Config::load(dir.path()).unwrap().registry_version, "v9.9.9");
@@ -580,9 +618,10 @@ fn init_twice_with_different_flags() {
         dir.path(),
         &registry_arg(),
         Path::new("src/components"),
-        Some("crate::components"),
-        None,
-        false,
+        &Options {
+            module: Some("crate::components"),
+            ..Options::default()
+        },
     )
     .unwrap();
     let config_before = read(dir.path(), "ui.toml");
@@ -591,9 +630,10 @@ fn init_twice_with_different_flags() {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        Some("crate::ui"),
-        None,
-        false,
+        &Options {
+            module: Some("crate::ui"),
+            ..Options::default()
+        },
     )
     .unwrap_err();
     let msg = format!("{err:#}");
@@ -606,9 +646,11 @@ fn init_twice_with_different_flags() {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        Some("crate::ui"),
-        None,
-        true,
+        &Options {
+            module: Some("crate::ui"),
+            force: true,
+            ..Options::default()
+        },
     )
     .unwrap();
     assert!(report.written.contains(&PathBuf::from("ui.toml")));
@@ -653,9 +695,11 @@ fn init_with_registry_version_skips_releases_and_validates_tag() {
         &registry_arg(),
         &source,
         Path::new("src/ui"),
-        Some("crate::ui"),
-        Some("v9.9.9"),
-        false,
+        &Options {
+            module: Some("crate::ui"),
+            registry_version: Some("v9.9.9"),
+            ..Options::default()
+        },
     )
     .unwrap_err();
     assert!(format!("{err:#}").contains("v9.9.9"), "{err:#}");
@@ -666,9 +710,11 @@ fn init_with_registry_version_skips_releases_and_validates_tag() {
         &registry_arg(),
         &source,
         Path::new("src/ui"),
-        Some("crate::ui"),
-        Some("local"),
-        false,
+        &Options {
+            module: Some("crate::ui"),
+            registry_version: Some("local"),
+            ..Options::default()
+        },
     )
     .unwrap();
     assert!(!source.releases_called.get());
@@ -761,9 +807,10 @@ fn init_rejects_path_outside_project() {
         dir.path(),
         &registry_arg(),
         Path::new("../outside"),
-        Some("crate::ui"),
-        None,
-        false,
+        &Options {
+            module: Some("crate::ui"),
+            ..Options::default()
+        },
     )
     .unwrap_err();
     assert!(format!("{err:#}").contains("../outside"), "{err:#}");
@@ -1161,9 +1208,10 @@ fn init_with_renamed_gpui_asks_for_extern_crate_alias() {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        Some("crate::ui"),
-        None,
-        false,
+        &Options {
+            module: Some("crate::ui"),
+            ..Options::default()
+        },
     )
     .unwrap();
     assert!(
@@ -1182,9 +1230,10 @@ fn init_with_plain_gpui_has_no_extern_crate_step() {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        Some("crate::ui"),
-        None,
-        false,
+        &Options {
+            module: Some("crate::ui"),
+            ..Options::default()
+        },
     )
     .unwrap();
     assert!(
@@ -1209,9 +1258,10 @@ fn init_with_dashed_renamed_gpui_uses_crate_name() {
         dir.path(),
         &registry_arg(),
         Path::new("src/ui"),
-        Some("crate::ui"),
-        None,
-        false,
+        &Options {
+            module: Some("crate::ui"),
+            ..Options::default()
+        },
     )
     .unwrap();
     assert!(
@@ -1227,7 +1277,15 @@ fn init_with_dashed_renamed_gpui_uses_crate_name() {
 // ---- --path / --module ----
 
 fn init_at(dir: &Path, path: &str, module: Option<&str>) -> anyhow::Result<cli::commands::Report> {
-    init::run(dir, &registry_arg(), Path::new(path), module, None, false)
+    init::run(
+        dir,
+        &registry_arg(),
+        Path::new(path),
+        &Options {
+            module,
+            ..Options::default()
+        },
+    )
 }
 
 fn assert_nothing_written(dir: &Path) {

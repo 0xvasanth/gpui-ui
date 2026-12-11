@@ -31,9 +31,12 @@ enum Command {
         /// Use this registry release instead of the one matching your gpui.
         #[arg(long)]
         registry_version: Option<String>,
-        /// Use the nearest release when none matches your gpui.
+        /// Overwrite an existing ui.toml that has different settings.
         #[arg(long)]
         force: bool,
+        /// Use the nearest release when none matches your gpui (untested).
+        #[arg(long)]
+        nearest: bool,
     },
     /// Copy components (and what they depend on) into the project.
     Add {
@@ -79,15 +82,15 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             module,
             registry_version,
             force,
+            nearest,
         } => {
-            let report = commands::init::run(
-                &dir,
-                &registry,
-                &path,
-                module.as_deref(),
-                registry_version.as_deref(),
+            let options = commands::init::Options {
+                module: module.as_deref(),
+                registry_version: registry_version.as_deref(),
                 force,
-            )?;
+                nearest,
+            };
+            let report = commands::init::run(&dir, &registry, &path, &options)?;
             print_report(&report);
         }
         Command::Add {

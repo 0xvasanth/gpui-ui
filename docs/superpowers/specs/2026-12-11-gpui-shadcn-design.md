@@ -138,7 +138,7 @@ third-party registry is possible later without changing the format.
 - On `init`/`add`, the CLI reads the user's `gpui` dependency and picks the
   newest release that matches.
 - **crates.io version with no match:** warn clearly, show the nearest
-  release, and require an explicit `--registry-version` (or `--force`).
+  release, and require an explicit `--registry-version` (or `--nearest`).
 - **git dependency** (Claude's call): an exact rev can't be matched
   meaningfully, and most git users track Zed `main`. So the CLI uses the
   newest release, prints a one-line "tested against gpui X, you're on a git
