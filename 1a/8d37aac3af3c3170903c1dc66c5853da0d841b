@@ -1,0 +1,20 @@
+crates/cli/src/source.rs
+  s_2e8820f7676057::t_0766ee32101576 40-43,52-66,68-69,71-79,253-256
+  s_2e8820f7676057::t_0e5fae56cd61e7 217-252,257-258
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1a8d37aac3af3c3170903c1dc66c5853da0d841b",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
