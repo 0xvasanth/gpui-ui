@@ -21,6 +21,7 @@ pub mod progress;
 pub mod separator;
 pub mod skeleton;
 pub mod spinner;
+pub mod table;
 pub mod typography;
 
 /// Renders one gallery page.
@@ -48,5 +49,6 @@ pub const PAGES: &[(&str, &str, PageFn)] = &[
     ("separator", "Separator", separator::page),
     ("skeleton", "Skeleton", skeleton::page),
     ("spinner", "Spinner", spinner::page),
+    ("table", "Table", table::page),
     ("typography", "Typography", typography::page),
 ];

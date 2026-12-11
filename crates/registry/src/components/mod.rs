@@ -20,4 +20,5 @@ pub mod progress;
 pub mod separator;
 pub mod skeleton;
 pub mod spinner;
+pub mod table;
 pub mod typography;
