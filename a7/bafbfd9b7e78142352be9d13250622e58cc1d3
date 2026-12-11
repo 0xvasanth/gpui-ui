@@ -1,0 +1,22 @@
+crates/cli/src/strip.rs
+  s_2e8820f7676057::t_1c8f294b128ce7 121-126,350,369
+  s_2e8820f7676057::t_77ded214530fd6 308-349,351-368,370-371
+  s_2e8820f7676057::t_64622ed2c16e81 16,32-39,77-87,101-111,113-114,119-120,127-133,140,142,147-167
+  s_2e8820f7676057::t_221142601e8a6c 168-169
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a7bafbfd9b7e78142352be9d13250622e58cc1d3",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
