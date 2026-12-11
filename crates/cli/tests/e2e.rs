@@ -90,19 +90,31 @@ fn fresh_project_init_add_all_builds() {
     let button = fs::read_to_string(project.join("src/ui/button.rs")).unwrap();
     assert!(button.contains("crate::ui::theme"), "button.rs:\n{button}");
 
+    // Both the app and its test build must be warning-free: users run
+    // `cargo test` / clippy on code we copied in. Dependencies are lint-capped,
+    // so `-Dwarnings` only bites on the project's own (copied) code.
     let target = root.join("target/e2e");
-    let mut build = Command::new("cargo");
-    build
-        .arg("build")
+    run_ok(cargo(project, &target, &["build"]), "cargo build");
+    run_ok(
+        cargo(project, &target, &["test", "--no-run"]),
+        "cargo test --no-run",
+    );
+}
+
+/// `cargo <args>` in `project`, isolated from the outer cargo invocation.
+fn cargo(project: &Path, target: &Path, args: &[&str]) -> Command {
+    let mut cmd = Command::new("cargo");
+    cmd.args(args)
         .current_dir(project)
-        .env("CARGO_TARGET_DIR", &target)
+        .env("CARGO_TARGET_DIR", target)
         .env("RUSTUP_TOOLCHAIN", pinned_toolchain())
-        .env_remove("RUSTFLAGS")
+        .env("RUSTFLAGS", "-Dwarnings")
+        .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .env_remove("CARGO_MANIFEST_DIR");
     for (key, _) in std::env::vars_os().filter_map(|(k, v)| Some((k.to_str()?.to_string(), v))) {
         if key.starts_with("CARGO_PKG_") || key.starts_with("CARGO_BIN_EXE_") {
-            build.env_remove(key);
+            cmd.env_remove(key);
         }
     }
-    run_ok(build, "cargo build");
+    cmd
 }

@@ -286,6 +286,24 @@ fn add_button_writes_rewritten_file() {
 }
 
 #[test]
+fn add_strips_registry_test_modules() {
+    // Registry tests use gpui's test-support API, which user projects don't
+    // enable; shipping them would break the user's `cargo test`.
+    let dir = init_project();
+    add::run(dir.path(), &names(&["button"]), false).unwrap();
+    for file in ["src/ui/theme.rs", "src/ui/button.rs"] {
+        let text = read(dir.path(), file);
+        assert!(!text.contains("#[cfg(test)]"), "{file}:\n{text}");
+        assert!(!text.contains("TestAppContext"), "{file}:\n{text}");
+        assert!(text.ends_with("}\n") && !text.ends_with("\n\n"), "{file}");
+    }
+    // `diff` applies the same stripping, so a fresh copy is up to date.
+    for d in diff::run(dir.path(), None, None).unwrap() {
+        assert!(d.unified.is_empty(), "{}", d.unified);
+    }
+}
+
+#[test]
 fn add_existing_without_overwrite_skips() {
     let dir = init_project();
     add::run(dir.path(), &names(&["button"]), false).unwrap();

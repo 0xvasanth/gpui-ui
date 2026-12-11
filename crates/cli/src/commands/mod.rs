@@ -12,6 +12,7 @@ use anyhow::{Context, bail};
 use crate::rewrite::rewrite;
 use crate::schema::{CrateDep, RegistryItem};
 use crate::source::Source;
+use crate::strip::strip_test_items;
 
 /// What a command did and what the user still has to do.
 /// Paths are relative to the project root where possible.
@@ -60,7 +61,9 @@ pub(crate) fn ensure_targets_contained<'a>(
     Ok(())
 }
 
-/// Fetches `source_path` at `tag` and applies the module-path rewrite.
+/// Fetches `source_path` at `tag`, drops its `#[cfg(test)]` items and applies
+/// the module-path rewrite. `add` and `diff` both go through here so a fresh
+/// copy always diffs clean.
 pub(crate) fn fetch_rewritten(
     source: &dyn Source,
     tag: &str,
@@ -71,5 +74,7 @@ pub(crate) fn fetch_rewritten(
     let text = source
         .file(tag, source_path)
         .with_context(|| format!("fetching `{source_path}` for `{item_name}`"))?;
+    let text =
+        strip_test_items(&text).with_context(|| format!("removing tests from `{source_path}`"))?;
     rewrite(&text, module).with_context(|| format!("rewriting `{source_path}`"))
 }
