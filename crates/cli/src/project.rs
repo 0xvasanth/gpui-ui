@@ -29,7 +29,7 @@ pub fn detect(dir: &Path) -> anyhow::Result<Project> {
     })?;
 
     let gpui = if is_workspace_inherited(dep) {
-        let ws_dep = workspace_dependency(dir, key)?;
+        let ws_dep = workspace_dependency(dir, &manifest_table, key)?;
         parse_dep(&ws_dep).with_context(|| format!("invalid workspace dependency `{key}`"))?
     } else {
         parse_dep(dep)
@@ -63,31 +63,40 @@ fn is_workspace_inherited(dep: &toml::Value) -> bool {
     dep.get("workspace").and_then(|w| w.as_bool()) == Some(true)
 }
 
-/// Looks `key` up in `[workspace.dependencies]` of the nearest ancestor workspace manifest.
-fn workspace_dependency(dir: &Path, key: &str) -> anyhow::Result<toml::Value> {
+/// Looks `key` up in `[workspace.dependencies]` of the nearest workspace manifest: the
+/// project's own manifest if it declares `[workspace]`, otherwise the closest ancestor's.
+fn workspace_dependency(dir: &Path, own: &toml::Table, key: &str) -> anyhow::Result<toml::Value> {
+    let lookup = |table: &toml::Table, manifest: &Path| {
+        let workspace = table.get("workspace")?.as_table()?;
+        Some(
+            workspace
+                .get("dependencies")
+                .and_then(|d| d.get(key))
+                .cloned()
+                .ok_or_else(|| {
+                    anyhow!(
+                        "`{key}` uses `workspace = true` but is not in [workspace.dependencies] of {}",
+                        manifest.display()
+                    )
+                }),
+        )
+    };
+
+    if let Some(found) = lookup(own, &dir.join("Cargo.toml")) {
+        return found;
+    }
     let start = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
     for ancestor in start.ancestors().skip(1) {
         let candidate = ancestor.join("Cargo.toml");
         if !candidate.is_file() {
             continue;
         }
-        let table = read_table(&candidate)?;
-        let Some(workspace) = table.get("workspace").and_then(|w| w.as_table()) else {
-            continue;
-        };
-        return workspace
-            .get("dependencies")
-            .and_then(|d| d.get(key))
-            .cloned()
-            .ok_or_else(|| {
-                anyhow!(
-                    "`{key}` uses `workspace = true` but is not in [workspace.dependencies] of {}",
-                    candidate.display()
-                )
-            });
+        if let Some(found) = lookup(&read_table(&candidate)?, &candidate) {
+            return found;
+        }
     }
     bail!(
-        "`{key}` uses `workspace = true` but no workspace Cargo.toml was found above {}",
+        "`{key}` uses `workspace = true` but no workspace Cargo.toml was found at or above {}",
         dir.display()
     )
 }
@@ -243,6 +252,37 @@ mod tests {
         );
         let err = detect(&member).unwrap_err().to_string();
         assert!(err.contains("workspace"), "{err}");
+    }
+
+    #[test]
+    fn workspace_root_package_inherits_from_itself() {
+        let root = tempfile::tempdir().unwrap();
+        write(
+            root.path(),
+            "Cargo.toml",
+            "[package]\nname=\"app\"\n[dependencies]\ngpui = { workspace = true }\n\
+             [workspace]\n[workspace.dependencies]\ngpui = \"0.3.4\"\n",
+        );
+        assert_eq!(detect(root.path()).unwrap().gpui, req("^0.3.4"));
+    }
+
+    #[test]
+    fn renamed_and_workspace_inherited() {
+        let root = tempfile::tempdir().unwrap();
+        write(
+            root.path(),
+            "Cargo.toml",
+            "[workspace]\nmembers=[\"app\"]\n[workspace.dependencies]\n\
+             my_gpui = { package = \"gpui\", version = \"0.3.2\" }\n",
+        );
+        let member = root.path().join("app");
+        fs::create_dir_all(&member).unwrap();
+        write(
+            &member,
+            "Cargo.toml",
+            "[dependencies]\nmy_gpui = { package = \"gpui\", workspace = true }\n",
+        );
+        assert_eq!(detect(&member).unwrap().gpui, req("^0.3.2"));
     }
 
     #[test]
