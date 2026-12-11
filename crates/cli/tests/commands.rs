@@ -637,13 +637,19 @@ fn add_without_config_errors() {
 fn list_returns_items_in_registry_order() {
     let dir = init_project();
     let items = list::run(dir.path()).unwrap();
-    assert_eq!(
-        items,
-        vec![
-            ("theme".to_string(), ItemKind::Theme),
-            ("button".to_string(), ItemKind::Component),
-        ]
-    );
+    // The registry grows with every component, so compare against the
+    // index itself rather than a fixed list.
+    let registry: Registry =
+        serde_json::from_str(&fs::read_to_string(repo_root().join("registry.json")).unwrap())
+            .unwrap();
+    let expected: Vec<(String, ItemKind)> = registry
+        .items
+        .into_iter()
+        .map(|i| (i.name, i.kind))
+        .collect();
+    assert_eq!(items, expected);
+    assert!(items.contains(&("theme".to_string(), ItemKind::Theme)));
+    assert!(items.contains(&("button".to_string(), ItemKind::Component)));
 }
 
 // ---- fix round 1 ----

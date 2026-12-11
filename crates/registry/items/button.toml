@@ -1,0 +1,5 @@
+name = "button"
+kind = "component"
+files = [{ source = "src/components/button.rs", target = "button.rs" }]
+registry_deps = ["theme"]
+crate_deps = []

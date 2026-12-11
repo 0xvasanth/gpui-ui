@@ -1,4 +1,4 @@
-use gpui::{App, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px};
+use gpui::{AnyElement, App, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px};
 use registry::{
     components::button::{Button, ButtonSize, ButtonVariant},
     theme::ActiveTheme,
@@ -74,6 +74,8 @@ impl RenderOnce for ButtonPage {
     }
 }
 
-pub fn button_page() -> impl IntoElement {
-    ButtonPage
+pub const TITLE: &str = "Button";
+
+pub fn page(_window: &mut Window, _cx: &mut App) -> AnyElement {
+    ButtonPage.into_any_element()
 }

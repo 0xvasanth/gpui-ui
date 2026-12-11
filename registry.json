@@ -4,19 +4,6 @@
   "gpui": "0.3.0",
   "items": [
     {
-      "name": "theme",
-      "kind": "theme",
-      "files": [
-        {
-          "source": "crates/registry/src/theme.rs",
-          "target": "theme.rs"
-        }
-      ],
-      "registry_deps": [],
-      "crate_deps": [],
-      "init": "theme::init"
-    },
-    {
       "name": "button",
       "kind": "component",
       "files": [
@@ -30,6 +17,19 @@
       ],
       "crate_deps": [],
       "init": null
+    },
+    {
+      "name": "theme",
+      "kind": "theme",
+      "files": [
+        {
+          "source": "crates/registry/src/theme.rs",
+          "target": "theme.rs"
+        }
+      ],
+      "registry_deps": [],
+      "crate_deps": [],
+      "init": "theme::init"
     }
   ]
 }
