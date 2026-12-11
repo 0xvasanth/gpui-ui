@@ -33,6 +33,21 @@
       "init": null
     },
     {
+      "name": "avatar",
+      "kind": "component",
+      "files": [
+        {
+          "source": "crates/registry/src/components/avatar.rs",
+          "target": "avatar.rs"
+        }
+      ],
+      "registry_deps": [
+        "theme"
+      ],
+      "crate_deps": [],
+      "init": null
+    },
+    {
       "name": "badge",
       "kind": "component",
       "files": [
@@ -149,6 +164,21 @@
       "init": null
     },
     {
+      "name": "progress",
+      "kind": "component",
+      "files": [
+        {
+          "source": "crates/registry/src/components/progress.rs",
+          "target": "progress.rs"
+        }
+      ],
+      "registry_deps": [
+        "theme"
+      ],
+      "crate_deps": [],
+      "init": null
+    },
+    {
       "name": "separator",
       "kind": "component",
       "files": [
@@ -159,6 +189,36 @@
       ],
       "registry_deps": [
         "theme"
+      ],
+      "crate_deps": [],
+      "init": null
+    },
+    {
+      "name": "skeleton",
+      "kind": "component",
+      "files": [
+        {
+          "source": "crates/registry/src/components/skeleton.rs",
+          "target": "skeleton.rs"
+        }
+      ],
+      "registry_deps": [
+        "theme"
+      ],
+      "crate_deps": [],
+      "init": null
+    },
+    {
+      "name": "spinner",
+      "kind": "component",
+      "files": [
+        {
+          "source": "crates/registry/src/components/spinner.rs",
+          "target": "spinner.rs"
+        }
+      ],
+      "registry_deps": [
+        "icon"
       ],
       "crate_deps": [],
       "init": null
@@ -175,6 +235,21 @@
       "registry_deps": [],
       "crate_deps": [],
       "init": "theme::init"
+    },
+    {
+      "name": "typography",
+      "kind": "component",
+      "files": [
+        {
+          "source": "crates/registry/src/components/typography.rs",
+          "target": "typography.rs"
+        }
+      ],
+      "registry_deps": [
+        "theme"
+      ],
+      "crate_deps": [],
+      "init": null
     }
   ]
 }

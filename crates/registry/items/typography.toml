@@ -1,0 +1,5 @@
+name = "typography"
+kind = "component"
+files = [{ source = "src/components/typography.rs", target = "typography.rs" }]
+registry_deps = ["theme"]
+crate_deps = []

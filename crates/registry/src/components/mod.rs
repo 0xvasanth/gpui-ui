@@ -2,6 +2,7 @@
 
 pub mod alert;
 pub mod aspect_ratio;
+pub mod avatar;
 pub mod badge;
 pub mod button;
 pub mod card;
@@ -10,4 +11,8 @@ pub mod focus_ring;
 pub mod icon;
 pub mod kbd;
 pub mod label;
+pub mod progress;
 pub mod separator;
+pub mod skeleton;
+pub mod spinner;
+pub mod typography;

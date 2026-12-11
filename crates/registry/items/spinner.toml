@@ -1,0 +1,5 @@
+name = "spinner"
+kind = "component"
+files = [{ source = "src/components/spinner.rs", target = "spinner.rs" }]
+registry_deps = ["icon"]
+crate_deps = []

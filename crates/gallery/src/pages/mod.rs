@@ -4,6 +4,7 @@ use gpui::{AnyElement, App, Window};
 
 pub mod alert;
 pub mod aspect_ratio;
+pub mod avatar;
 pub mod badge;
 pub mod button;
 pub mod card;
@@ -11,7 +12,11 @@ pub mod direction;
 pub mod icon;
 pub mod kbd;
 pub mod label;
+pub mod progress;
 pub mod separator;
+pub mod skeleton;
+pub mod spinner;
+pub mod typography;
 
 /// Renders one gallery page.
 pub type PageFn = fn(&mut Window, &mut App) -> AnyElement;
@@ -21,6 +26,7 @@ pub type PageFn = fn(&mut Window, &mut App) -> AnyElement;
 pub const PAGES: &[(&str, &str, PageFn)] = &[
     ("alert", "Alert", alert::page),
     ("aspect-ratio", "Aspect Ratio", aspect_ratio::page),
+    ("avatar", "Avatar", avatar::page),
     ("badge", "Badge", badge::page),
     ("button", "Button", button::page),
     ("card", "Card", card::page),
@@ -28,5 +34,9 @@ pub const PAGES: &[(&str, &str, PageFn)] = &[
     ("icon", "Icon", icon::page),
     ("kbd", "Kbd", kbd::page),
     ("label", "Label", label::page),
+    ("progress", "Progress", progress::page),
     ("separator", "Separator", separator::page),
+    ("skeleton", "Skeleton", skeleton::page),
+    ("spinner", "Spinner", spinner::page),
+    ("typography", "Typography", typography::page),
 ];
