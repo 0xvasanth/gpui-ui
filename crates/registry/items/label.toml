@@ -1,0 +1,5 @@
+name = "label"
+kind = "component"
+files = [{ source = "src/components/label.rs", target = "label.rs" }]
+registry_deps = []
+crate_deps = []

@@ -2,3 +2,6 @@
 
 pub mod button;
 pub mod focus_ring;
+pub mod icon;
+pub mod kbd;
+pub mod label;

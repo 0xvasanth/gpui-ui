@@ -3,6 +3,9 @@
 use gpui::{AnyElement, App, Window};
 
 pub mod button;
+pub mod icon;
+pub mod kbd;
+pub mod label;
 
 /// Renders one gallery page.
 pub type PageFn = fn(&mut Window, &mut App) -> AnyElement;
@@ -11,4 +14,7 @@ pub type PageFn = fn(&mut Window, &mut App) -> AnyElement;
 #[rustfmt::skip]
 pub const PAGES: &[(&str, &str, PageFn)] = &[
     ("button", "Button", button::page),
+    ("icon", "Icon", icon::page),
+    ("kbd", "Kbd", kbd::page),
+    ("label", "Label", label::page),
 ];

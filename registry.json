@@ -35,6 +35,47 @@
       "init": null
     },
     {
+      "name": "icon",
+      "kind": "util",
+      "files": [
+        {
+          "source": "crates/registry/src/components/icon.rs",
+          "target": "icon.rs"
+        }
+      ],
+      "registry_deps": [],
+      "crate_deps": [],
+      "init": null
+    },
+    {
+      "name": "kbd",
+      "kind": "component",
+      "files": [
+        {
+          "source": "crates/registry/src/components/kbd.rs",
+          "target": "kbd.rs"
+        }
+      ],
+      "registry_deps": [
+        "theme"
+      ],
+      "crate_deps": [],
+      "init": null
+    },
+    {
+      "name": "label",
+      "kind": "component",
+      "files": [
+        {
+          "source": "crates/registry/src/components/label.rs",
+          "target": "label.rs"
+        }
+      ],
+      "registry_deps": [],
+      "crate_deps": [],
+      "init": null
+    },
+    {
       "name": "theme",
       "kind": "theme",
       "files": [

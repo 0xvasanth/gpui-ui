@@ -1,0 +1,5 @@
+name = "kbd"
+kind = "component"
+files = [{ source = "src/components/kbd.rs", target = "kbd.rs" }]
+registry_deps = ["theme"]
+crate_deps = []
