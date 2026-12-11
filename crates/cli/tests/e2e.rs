@@ -76,6 +76,9 @@ fn fresh_project_init_add_all_builds() {
     fs::create_dir(project.join("src")).unwrap();
     fs::write(project.join("Cargo.toml"), CARGO_TOML).unwrap();
     fs::write(project.join("src/main.rs"), MAIN_RS).unwrap();
+    // Pin transitive deps to the workspace's resolution so upstream releases
+    // can't break CI; cargo prunes entries the temp project doesn't use.
+    fs::copy(root.join("Cargo.lock"), project.join("Cargo.lock")).unwrap();
 
     let registry = root.display().to_string();
     ui(project, &["init", "--registry", &registry]);
@@ -93,6 +96,13 @@ fn fresh_project_init_add_all_builds() {
         .arg("build")
         .current_dir(project)
         .env("CARGO_TARGET_DIR", &target)
-        .env("RUSTUP_TOOLCHAIN", pinned_toolchain());
+        .env("RUSTUP_TOOLCHAIN", pinned_toolchain())
+        .env_remove("RUSTFLAGS")
+        .env_remove("CARGO_MANIFEST_DIR");
+    for (key, _) in std::env::vars_os().filter_map(|(k, v)| Some((k.to_str()?.to_string(), v))) {
+        if key.starts_with("CARGO_PKG_") || key.starts_with("CARGO_BIN_EXE_") {
+            build.env_remove(key);
+        }
+    }
     run_ok(build, "cargo build");
 }
