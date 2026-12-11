@@ -1665,6 +1665,75 @@ fn init_rerun_errors_when_stored_release_no_longer_matches() {
 }
 
 #[test]
+fn init_rerun_with_nearest_switches_from_a_release_that_no_longer_matches() {
+    let dir = project();
+    set_gpui(dir.path(), "0.2");
+    let source = ReleasesSource::new(&[("v-old", "0.2.0")]);
+    init_from(dir.path(), &source, &Options::default()).unwrap();
+    let config_before = read(dir.path(), "ui.toml");
+    assert!(!config_before.contains("pinned"), "{config_before}");
+
+    // gpui moved to a series no release supports: nothing matches.
+    set_gpui(dir.path(), "0.9");
+    source.set(&[("v-old", "0.2.0"), ("v-near", "0.5.0")]);
+
+    // Without --nearest it refuses, naming the nearest release but never
+    // calling it "the matching release".
+    let err = init_from(dir.path(), &source, &Options::default()).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("v-near") && msg.contains("--nearest"), "{msg}");
+    assert!(!msg.contains("matching release"), "{msg}");
+    assert_eq!(read(dir.path(), "ui.toml"), config_before);
+
+    // With --nearest it switches to the nearest release and pins it.
+    let nearest = Options {
+        nearest: true,
+        ..Options::default()
+    };
+    let report = init_from(dir.path(), &source, &nearest).unwrap();
+    let config = Config::load(dir.path()).unwrap();
+    assert_eq!(config.registry_version, "v-near");
+    assert!(config.pinned);
+    assert!(report.written.contains(&PathBuf::from("ui.toml")));
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    let warning = &report.warnings[0];
+    assert!(
+        warning.contains("using nearest v-near") && warning.contains("--nearest"),
+        "{warning}"
+    );
+    assert!(!warning.contains("matching release"), "{warning}");
+
+    // A further re-run keeps the pinned nearest release unchanged.
+    let config_after = read(dir.path(), "ui.toml");
+    init_from(dir.path(), &source, &nearest).unwrap();
+    assert_eq!(read(dir.path(), "ui.toml"), config_after);
+}
+
+#[test]
+fn init_rerun_with_nearest_switches_from_a_withdrawn_release() {
+    let dir = project();
+    let source = ReleasesSource::new(&[("v-old", "0.3.0")]);
+    init_from(dir.path(), &source, &Options::default()).unwrap();
+
+    // The stored tag is withdrawn and nothing matches the new gpui.
+    set_gpui(dir.path(), "0.9");
+    source.set(&[("v-other", "0.4.0")]);
+    let report = init_from(
+        dir.path(),
+        &source,
+        &Options {
+            nearest: true,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let config = Config::load(dir.path()).unwrap();
+    assert_eq!(config.registry_version, "v-other");
+    assert!(config.pinned);
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+}
+
+#[test]
 fn init_rerun_suggestion_keeps_custom_path() {
     let dir = project();
     let source = ReleasesSource::new(&[("v-old", "0.3.0")]);

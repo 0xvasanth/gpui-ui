@@ -97,6 +97,8 @@ pub fn run_with(
     {
         bail!(different_settings(&config_file));
     }
+    // Set when --nearest moves a stored release that no longer matches.
+    let mut switched = false;
     let (tag, pinned) = match registry_version {
         // An explicit tag wins; just make sure it exists.
         Some(explicit) => {
@@ -140,12 +142,24 @@ pub fn run_with(
                     let (picked, pinned) = pick_tag(&releases, &project, nearest, &mut warnings)?;
                     match stored {
                         Some(current) if current.registry_version != picked => {
-                            if !is_acceptable(
+                            if is_acceptable(
                                 &releases,
                                 &project.gpui,
                                 project.locked_gpui.as_ref(),
                                 &current.registry_version,
                             ) {
+                                warnings.push(format!(
+                                    "a newer release {picked} is available; run `{}` to switch",
+                                    switch_command(current, &picked)
+                                ));
+                                (current.registry_version.clone(), false)
+                            } else if pinned {
+                                // Nothing matches and --nearest asked for the
+                                // nearest release: switch to it (pick_tag has
+                                // already warned) and pin it.
+                                switched = true;
+                                (picked, true)
+                            } else {
                                 bail!(
                                     "{} uses registry release {}, which is no longer published or no longer matches your gpui dependency; the matching release is {picked}. Run `{}` to switch",
                                     config_file.display(),
@@ -153,11 +167,6 @@ pub fn run_with(
                                     switch_command(current, &picked)
                                 );
                             }
-                            warnings.push(format!(
-                                "a newer release {picked} is available; run `{}` to switch",
-                                switch_command(current, &picked)
-                            ));
-                            (current.registry_version.clone(), false)
                         }
                         _ => (picked, pinned),
                     }
@@ -173,13 +182,14 @@ pub fn run_with(
     };
     let save_config = match &existing {
         Some(current) if *current == config => false,
-        // Anything but `pinned` differs. (When only `pinned` differs, e.g.
-        // in a config from before it existed, it is rewritten below to
-        // record how the release was chosen.)
+        // Anything but `pinned` differs, other than a release --nearest
+        // just switched. (When only `pinned` differs, e.g. in a config from
+        // before it existed, it is rewritten below to record how the
+        // release was chosen.)
         Some(current)
             if !force
                 && !(same_settings(current, &config)
-                    && current.registry_version == config.registry_version) =>
+                    && (switched || current.registry_version == config.registry_version)) =>
         {
             bail!(different_settings(&config_file))
         }
