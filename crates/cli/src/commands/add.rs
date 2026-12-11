@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, anyhow};
 
-use super::{Report, relative};
+use super::{Report, ensure_contained, relative};
 use crate::config::Config;
 use crate::modfile::{self, Inserted};
 use crate::resolve::resolve;
@@ -32,9 +32,20 @@ pub fn run_with(
     items: &[String],
     overwrite: bool,
 ) -> anyhow::Result<Report> {
+    ensure_contained(&config.path, "configured `path`")?;
     let registry = source.registry(&config.registry_version)?;
     let resolved = resolve(&registry, items)?;
     let ui_dir = dir.join(&config.path);
+
+    // Registry data may be remote: never let a target escape the ui dir.
+    for item in &resolved {
+        for file in &item.files {
+            ensure_contained(
+                Path::new(&file.target),
+                &format!("target of registry item `{}`", item.name),
+            )?;
+        }
+    }
 
     // Fetch + rewrite everything in memory first.
     let mut files: Vec<(PathBuf, String)> = Vec::new();

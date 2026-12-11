@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use cli::commands::{self, Report};
-use cli::consts::{DEFAULT_REGISTRY_URL, TOOL_NAME};
+use cli::consts::{CONFIG_FILE, DEFAULT_REGISTRY_URL, TOOL_NAME};
 
 #[derive(Parser)]
 #[command(name = TOOL_NAME, version, about = "Copy GPUI components into your project")]
@@ -107,10 +107,14 @@ fn print_report(report: &Report) {
         println!("wrote    {}", path.display());
     }
     for path in &report.skipped {
-        println!(
-            "skipped  {} (exists; use --overwrite to replace)",
-            path.display()
-        );
+        if path.as_os_str() == CONFIG_FILE {
+            println!("kept     {} (unchanged)", path.display());
+        } else {
+            println!(
+                "skipped  {} (exists; use --overwrite to replace)",
+                path.display()
+            );
+        }
     }
     for warning in &report.warnings {
         println!("warning: {warning}");

@@ -41,7 +41,7 @@ pub enum Inserted {
 
 /// Adds `pub mod <module>;` after the modules marker and, when `init` is
 /// given, `<init>(cx);` after the init marker. Lines already present (anywhere
-/// in the file) are not added again.
+/// in the file, ignoring a trailing `//` comment) are not added again.
 pub fn insert(modrs: &str, module: &str, init: Option<&str>) -> Inserted {
     let mut wanted = vec![(format!("pub mod {module};"), modules_marker())];
     if let Some(init) = init {
@@ -49,7 +49,7 @@ pub fn insert(modrs: &str, module: &str, init: Option<&str>) -> Inserted {
     }
 
     let mut lines: Vec<String> = modrs.lines().map(str::to_string).collect();
-    let present = |lines: &[String], line: &str| lines.iter().any(|l| l.trim() == line);
+    let present = |lines: &[String], line: &str| lines.iter().any(|l| statement(l) == line);
     wanted.retain(|(line, _)| !present(&lines, line));
     if wanted.is_empty() {
         return Inserted::Unchanged;
@@ -72,9 +72,21 @@ pub fn insert(modrs: &str, module: &str, init: Option<&str>) -> Inserted {
             .chars()
             .take_while(|c| c.is_whitespace())
             .collect();
-        // Append after earlier insertions so lines keep the order they were added in.
+        // Skip past entries this tool added earlier so the order of additions
+        // is kept; stop at anything else so user code is never split.
+        let is_own: fn(&str) -> bool = if marker == modules_marker() {
+            is_mod_decl
+        } else {
+            is_init_call
+        };
         let mut pos = at + 1;
-        while pos < lines.len() && continues_block(&lines[pos], &indent) {
+        while pos < lines.len()
+            && lines[pos]
+                .strip_prefix(indent.as_str())
+                .is_some_and(|rest| {
+                    !rest.starts_with(char::is_whitespace) && is_own(statement(rest))
+                })
+        {
             pos += 1;
         }
         lines.insert(pos, format!("{indent}{line}"));
@@ -87,14 +99,29 @@ pub fn insert(modrs: &str, module: &str, init: Option<&str>) -> Inserted {
     Inserted::Updated(out)
 }
 
-/// Whether `line` is part of the run of entries directly below a marker:
-/// non-blank, at exactly the marker's indentation, and not a closing brace.
-fn continues_block(line: &str, indent: &str) -> bool {
-    match line.strip_prefix(indent) {
-        Some(rest) => rest
-            .chars()
-            .next()
-            .is_some_and(|c| !c.is_whitespace() && c != '}'),
-        None => false,
-    }
+/// The line's code: trimmed, with any trailing `//` comment dropped.
+fn statement(line: &str) -> &str {
+    let code = match line.find("//") {
+        Some(at) => &line[..at],
+        None => line,
+    };
+    code.trim()
+}
+
+fn is_path(s: &str) -> bool {
+    !s.is_empty()
+        && s.split("::")
+            .all(|seg| !seg.is_empty() && seg.chars().all(|c| c.is_alphanumeric() || c == '_'))
+}
+
+/// `pub mod <name>;`
+fn is_mod_decl(stmt: &str) -> bool {
+    stmt.strip_prefix("pub mod ")
+        .and_then(|rest| rest.strip_suffix(';'))
+        .is_some_and(is_path)
+}
+
+/// `<path>(cx);`
+fn is_init_call(stmt: &str) -> bool {
+    stmt.strip_suffix("(cx);").is_some_and(is_path)
 }

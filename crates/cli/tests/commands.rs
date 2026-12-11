@@ -1,6 +1,6 @@
 //! End-to-end tests for `init`, `add` and `list` against the local registry.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -8,7 +8,7 @@ use anyhow::{Result, anyhow};
 use cli::commands::{add, init, list};
 use cli::config::Config;
 use cli::modfile::{self, Inserted};
-use cli::schema::{ItemKind, Registry, Releases};
+use cli::schema::{ItemFile, ItemKind, Registry, Releases};
 use cli::source::{DirSource, Source};
 
 fn repo_root() -> PathBuf {
@@ -141,6 +141,7 @@ fn init_writes_config_theme_and_mod() {
     let theme = read(dir.path(), "src/ui/theme.rs");
     assert!(!theme.contains("crate::theme"));
 
+    assert!(report.written.contains(&PathBuf::from("ui.toml")));
     assert!(report.written.contains(&PathBuf::from("src/ui/theme.rs")));
     assert!(report.written.contains(&PathBuf::from("src/ui/mod.rs")));
     assert!(report.skipped.is_empty());
@@ -170,8 +171,11 @@ fn init_twice_keeps_user_edits() {
     .unwrap();
 
     assert_eq!(fs::read_to_string(&theme).unwrap(), "// my edits\n");
-    assert_eq!(report.skipped, vec![PathBuf::from("src/ui/theme.rs")]);
-    assert!(!report.written.contains(&PathBuf::from("src/ui/theme.rs")));
+    assert_eq!(
+        report.skipped,
+        vec![PathBuf::from("ui.toml"), PathBuf::from("src/ui/theme.rs")]
+    );
+    assert!(report.written.is_empty());
     assert_eq!(read(dir.path(), "src/ui/mod.rs"), modrs_before);
 }
 
@@ -420,4 +424,237 @@ fn list_returns_items_in_registry_order() {
             ("button".to_string(), ItemKind::Component),
         ]
     );
+}
+
+// ---- fix round 1 ----
+
+#[test]
+fn modfile_init_insert_stays_out_of_user_calls() {
+    let user = "// ui:modules\npub mod theme;\n\npub fn init(cx: &mut gpui::App) {\n    // ui:init\n    theme::init(cx);\n    cx.observe(foo,\n        move |a, b| {}\n    );\n}\n";
+    let Inserted::Updated(out) = modfile::insert(user, "button", Some("button::init")) else {
+        panic!("should update");
+    };
+    assert!(
+        out.contains("    // ui:init\n    theme::init(cx);\n    button::init(cx);\n    cx.observe(foo,\n        move |a, b| {}\n    );\n}\n"),
+        "{out}"
+    );
+}
+
+#[test]
+fn modfile_modules_insert_without_blank_line_before_fn() {
+    let user =
+        "// ui:modules\npub mod theme;\npub fn init(cx: &mut gpui::App) {\n    // ui:init\n}\n";
+    let Inserted::Updated(out) = modfile::insert(user, "button", None) else {
+        panic!("should update");
+    };
+    assert!(
+        out.starts_with("// ui:modules\npub mod theme;\npub mod button;\npub fn init("),
+        "{out}"
+    );
+}
+
+#[test]
+fn modfile_line_with_trailing_comment_counts_as_present() {
+    let user = "// ui:modules\npub mod button; // mine\n\npub fn init(cx: &mut gpui::App) {\n    // ui:init\n    button::init(cx); // also mine\n}\n";
+    assert!(matches!(
+        modfile::insert(user, "button", Some("button::init")),
+        Inserted::Unchanged
+    ));
+}
+
+#[test]
+fn init_twice_with_different_flags() {
+    let dir = project();
+    init::run(
+        dir.path(),
+        &registry_arg(),
+        Path::new("src/components"),
+        "crate::components",
+        None,
+        false,
+    )
+    .unwrap();
+    let config_before = read(dir.path(), "ui.toml");
+
+    let err = init::run(
+        dir.path(),
+        &registry_arg(),
+        Path::new("src/ui"),
+        "crate::ui",
+        None,
+        false,
+    )
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("ui.toml") && msg.contains("--force"), "{msg}");
+    assert_eq!(read(dir.path(), "ui.toml"), config_before);
+    assert!(!dir.path().join("src/ui").exists());
+
+    // --force overwrites it.
+    let report = init::run(
+        dir.path(),
+        &registry_arg(),
+        Path::new("src/ui"),
+        "crate::ui",
+        None,
+        true,
+    )
+    .unwrap();
+    assert!(report.written.contains(&PathBuf::from("ui.toml")));
+    assert_eq!(
+        Config::load(dir.path()).unwrap().path,
+        PathBuf::from("src/ui")
+    );
+    assert!(dir.path().join("src/ui/theme.rs").is_file());
+}
+
+/// Real registry; records `releases()` calls and knows only the tag "local".
+struct TagCheckingSource {
+    inner: DirSource,
+    releases_called: Cell<bool>,
+}
+
+impl Source for TagCheckingSource {
+    fn releases(&self) -> Result<Releases> {
+        self.releases_called.set(true);
+        self.inner.releases()
+    }
+    fn registry(&self, tag: &str) -> Result<Registry> {
+        if tag != "local" {
+            return Err(anyhow!("no registry at tag {tag}"));
+        }
+        self.inner.registry(tag)
+    }
+    fn file(&self, tag: &str, path: &str) -> Result<String> {
+        self.inner.file(tag, path)
+    }
+}
+
+#[test]
+fn init_with_registry_version_skips_releases_and_validates_tag() {
+    let source = TagCheckingSource {
+        inner: DirSource { root: repo_root() },
+        releases_called: Cell::new(false),
+    };
+    let dir = project();
+    let err = init::run_with(
+        dir.path(),
+        &registry_arg(),
+        &source,
+        Path::new("src/ui"),
+        "crate::ui",
+        Some("v9.9.9"),
+        false,
+    )
+    .unwrap_err();
+    assert!(format!("{err:#}").contains("v9.9.9"), "{err:#}");
+    assert!(!dir.path().join("ui.toml").exists());
+
+    init::run_with(
+        dir.path(),
+        &registry_arg(),
+        &source,
+        Path::new("src/ui"),
+        "crate::ui",
+        Some("local"),
+        false,
+    )
+    .unwrap();
+    assert!(!source.releases_called.get());
+    assert!(dir.path().join("src/ui/theme.rs").is_file());
+}
+
+/// Real registry with `button`'s file target replaced.
+struct EvilTargetSource {
+    inner: DirSource,
+    target: RefCell<String>,
+}
+
+impl Source for EvilTargetSource {
+    fn releases(&self) -> Result<Releases> {
+        self.inner.releases()
+    }
+    fn registry(&self, tag: &str) -> Result<Registry> {
+        let mut registry = self.inner.registry(tag)?;
+        let button = registry
+            .items
+            .iter_mut()
+            .find(|i| i.name == "button")
+            .unwrap();
+        button.files = vec![ItemFile {
+            source: "crates/registry/src/components/button.rs".into(),
+            target: self.target.borrow().clone(),
+        }];
+        Ok(registry)
+    }
+    fn file(&self, tag: &str, path: &str) -> Result<String> {
+        self.inner.file(tag, path)
+    }
+}
+
+fn local_config(path: &str) -> Config {
+    Config {
+        registry: registry_arg(),
+        registry_version: "local".into(),
+        path: PathBuf::from(path),
+        module: "crate::ui".into(),
+    }
+}
+
+fn assert_target_rejected(target: &str) {
+    let dir = project();
+    let config = local_config("src/ui");
+    let source = EvilTargetSource {
+        inner: DirSource { root: repo_root() },
+        target: RefCell::new(target.to_string()),
+    };
+    let err = add::run_with(dir.path(), &config, &source, &names(&["button"]), false).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("button") && msg.contains(target), "{msg}");
+    assert!(
+        !dir.path().join("src").exists(),
+        "nothing should be written"
+    );
+    assert!(!dir.path().join("evil.rs").exists());
+}
+
+#[test]
+fn add_rejects_parent_dir_target() {
+    assert_target_rejected("../evil.rs");
+}
+
+#[test]
+fn add_rejects_absolute_target() {
+    let outside = tempfile::tempdir().unwrap();
+    let target = outside.path().join("evil.rs");
+    assert_target_rejected(target.to_str().unwrap());
+    assert!(!target.exists());
+}
+
+#[test]
+fn add_rejects_config_path_outside_project() {
+    let parent = tempfile::tempdir().unwrap();
+    let dir = parent.path().join("app");
+    fs::create_dir(&dir).unwrap();
+    let config = local_config("../outside");
+    let source = DirSource { root: repo_root() };
+    let err = add::run_with(&dir, &config, &source, &names(&["button"]), false).unwrap_err();
+    assert!(format!("{err:#}").contains("../outside"), "{err:#}");
+    assert!(!parent.path().join("outside").exists());
+}
+
+#[test]
+fn init_rejects_path_outside_project() {
+    let dir = project();
+    let err = init::run(
+        dir.path(),
+        &registry_arg(),
+        Path::new("../outside"),
+        "crate::ui",
+        None,
+        false,
+    )
+    .unwrap_err();
+    assert!(format!("{err:#}").contains("../outside"), "{err:#}");
+    assert!(!dir.path().join("ui.toml").exists());
 }
