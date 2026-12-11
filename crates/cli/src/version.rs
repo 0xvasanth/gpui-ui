@@ -91,6 +91,28 @@ fn req_anchor(req: &VersionReq) -> Option<Version> {
 /// against, so a release matches when its gpui satisfies the requirement
 /// itself, and the newest such release wins: for `<0.4` that is the newest
 /// release tested below 0.4, which is what cargo resolves gpui to as well.
+/// Whether the release tagged `tag` is published and is one [`pick_release`]
+/// would accept for `dep` (a match, or any release for a git or path
+/// dependency, since those are never matched exactly).
+pub fn is_acceptable(releases: &Releases, dep: &GpuiDep, tag: &str) -> bool {
+    let parsed = parse_all(releases);
+    let Some(release) = parsed.iter().find(|p| p.release.tag == tag) else {
+        return false;
+    };
+    match dep {
+        GpuiDep::CratesIo(req) => matches_req(req, &release.gpui),
+        GpuiDep::Git { .. } | GpuiDep::Path(_) => true,
+    }
+}
+
+/// The matching rule of [`pick_release`] for one release's gpui version.
+fn matches_req(req: &VersionReq, gpui: &Version) -> bool {
+    match req_minimum(req) {
+        Some(min) => compatible(gpui, &min),
+        None => req.matches(gpui),
+    }
+}
+
 pub fn pick_release(releases: &Releases, dep: &GpuiDep) -> Pick {
     let parsed = parse_all(releases);
     let newest = |items: &mut dyn Iterator<Item = &Parsed<'_>>| {
@@ -101,10 +123,7 @@ pub fn pick_release(releases: &Releases, dep: &GpuiDep) -> Pick {
 
     match dep {
         GpuiDep::CratesIo(req) => {
-            let matched = match req_minimum(req) {
-                Some(min) => newest(&mut parsed.iter().filter(|p| compatible(&p.gpui, &min))),
-                None => newest(&mut parsed.iter().filter(|p| req.matches(&p.gpui))),
-            };
+            let matched = newest(&mut parsed.iter().filter(|p| matches_req(req, &p.gpui)));
             if let Some(r) = matched {
                 return Pick::Matched(r);
             }
@@ -306,6 +325,22 @@ mod tests {
             pick_release(&three, &req(">0.2.9")),
             Pick::Matched(rel("v2", "0.2.0", "0.2.0"))
         );
+    }
+
+    #[test]
+    fn acceptable_releases_follow_the_matching_rule() {
+        let three = three_minors();
+        assert!(is_acceptable(&three, &req("^0.3.4"), "v3"));
+        assert!(!is_acceptable(&three, &req("^0.3.4"), "v4"));
+        assert!(is_acceptable(&three, &req("<0.4"), "v2"));
+        assert!(!is_acceptable(&three, &req("<0.4"), "v4"));
+        assert!(!is_acceptable(&three, &req("^0.3"), "v-missing"));
+        let git = GpuiDep::Git {
+            url: "https://x".into(),
+            rev: None,
+        };
+        assert!(is_acceptable(&three, &git, "v2"));
+        assert!(!is_acceptable(&three, &git, "v-missing"));
     }
 
     #[test]

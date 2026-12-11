@@ -4,3 +4,5 @@ pub const TOOL_NAME: &str = "ui";
 pub const DEFAULT_REGISTRY_URL: &str = "https://raw.githubusercontent.com/OWNER/REPO";
 /// Name of the per-project config file.
 pub const CONFIG_FILE: &str = "ui.toml";
+/// Default ui directory for `init --path`, relative to the project root.
+pub const DEFAULT_PATH: &str = "src/ui";

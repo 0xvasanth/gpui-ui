@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use cli::commands::diff::FileDiff;
 use cli::commands::{self, Report};
-use cli::consts::{DEFAULT_REGISTRY_URL, TOOL_NAME};
+use cli::consts::{DEFAULT_PATH, DEFAULT_REGISTRY_URL, TOOL_NAME};
 use cli::output::{render_report, sanitize_for_terminal as safe};
 
 #[derive(Parser)]
@@ -22,7 +22,7 @@ enum Command {
         #[arg(long, default_value = DEFAULT_REGISTRY_URL)]
         registry: String,
         /// Directory for installed components, relative to the project root.
-        #[arg(long, default_value = "src/ui")]
+        #[arg(long, default_value = DEFAULT_PATH)]
         path: PathBuf,
         /// Rust module path of that directory (default: derived from --path,
         /// e.g. src/app/ui -> crate::app::ui).

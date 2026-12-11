@@ -1426,3 +1426,154 @@ fn init_refuses_when_module_file_exists_next_to_target_dir() {
     init_at(dir.path(), "src/components", None).unwrap();
     assert!(dir.path().join("src/components/theme.rs").is_file());
 }
+
+// ---- re-running init after a new release ----
+
+/// Real registry files under any tag, with a releases list the test controls.
+struct ReleasesSource {
+    inner: DirSource,
+    releases: RefCell<Vec<cli::schema::Release>>,
+}
+
+impl ReleasesSource {
+    fn new(releases: &[(&str, &str)]) -> Self {
+        let source = ReleasesSource {
+            inner: DirSource { root: repo_root() },
+            releases: RefCell::new(Vec::new()),
+        };
+        source.set(releases);
+        source
+    }
+    /// `(tag, gpui)` pairs; release versions follow list order.
+    fn set(&self, releases: &[(&str, &str)]) {
+        *self.releases.borrow_mut() = releases
+            .iter()
+            .enumerate()
+            .map(|(i, (tag, gpui))| cli::schema::Release {
+                tag: tag.to_string(),
+                version: format!("0.{}.0", i + 1),
+                gpui: gpui.to_string(),
+            })
+            .collect();
+    }
+}
+
+impl Source for ReleasesSource {
+    fn releases(&self) -> Result<Releases> {
+        Ok(Releases {
+            schema: 1,
+            releases: self.releases.borrow().clone(),
+        })
+    }
+    fn registry(&self, _tag: &str) -> Result<Registry> {
+        self.inner.registry("local")
+    }
+    fn file(&self, _tag: &str, path: &str) -> Result<String> {
+        self.inner.file("local", path)
+    }
+}
+
+fn init_from(
+    dir: &Path,
+    source: &ReleasesSource,
+    options: &Options,
+) -> Result<cli::commands::Report> {
+    init::run_with(dir, &registry_arg(), source, Path::new("src/ui"), options)
+}
+
+fn set_gpui(dir: &Path, version: &str) {
+    fs::write(
+        dir.join("Cargo.toml"),
+        format!("[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\ngpui = \"{version}\"\n"),
+    )
+    .unwrap();
+}
+
+#[test]
+fn init_rerun_keeps_stored_release_when_a_newer_one_appears() {
+    let dir = project();
+    let source = ReleasesSource::new(&[("v-old", "0.3.0")]);
+    init_from(dir.path(), &source, &Options::default()).unwrap();
+    assert_eq!(Config::load(dir.path()).unwrap().registry_version, "v-old");
+    let config_before = read(dir.path(), "ui.toml");
+
+    source.set(&[("v-old", "0.3.0"), ("v-new", "0.3.0")]);
+    let report = init_from(dir.path(), &source, &Options::default()).unwrap();
+
+    assert_eq!(read(dir.path(), "ui.toml"), config_before);
+    assert!(report.skipped.contains(&PathBuf::from("ui.toml")));
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    let warning = &report.warnings[0];
+    assert!(
+        warning.starts_with("a newer release v-new is available; run `ui init ")
+            && warning.ends_with(" --registry-version v-new --force` to switch"),
+        "{warning}"
+    );
+
+    // The suggested command does switch.
+    init_from(
+        dir.path(),
+        &source,
+        &Options {
+            registry_version: Some("v-new"),
+            force: true,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(Config::load(dir.path()).unwrap().registry_version, "v-new");
+}
+
+#[test]
+fn init_rerun_errors_when_stored_release_no_longer_matches() {
+    let dir = project();
+    set_gpui(dir.path(), "0.2");
+    let source = ReleasesSource::new(&[("v-old", "0.2.0")]);
+    init_from(dir.path(), &source, &Options::default()).unwrap();
+    let config_before = read(dir.path(), "ui.toml");
+
+    // The user moved to gpui 0.3, which only the new release supports.
+    set_gpui(dir.path(), "0.3");
+    source.set(&[("v-old", "0.2.0"), ("v-new", "0.3.0")]);
+    let err = init_from(dir.path(), &source, &Options::default()).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("v-old")
+            && msg.contains("v-new")
+            && msg.contains("`ui init ")
+            && msg.contains(" --registry-version v-new --force` to switch"),
+        "{msg}"
+    );
+    assert_eq!(read(dir.path(), "ui.toml"), config_before);
+
+    // A stored tag that was withdrawn from releases.json doesn't match either.
+    set_gpui(dir.path(), "0.2");
+    source.set(&[("v-other", "0.2.0")]);
+    let err = init_from(dir.path(), &source, &Options::default()).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("v-old") && msg.contains("v-other"), "{msg}");
+}
+
+#[test]
+fn init_rerun_suggestion_keeps_custom_path() {
+    let dir = project();
+    let source = ReleasesSource::new(&[("v-old", "0.3.0")]);
+    let at_components = |dir: &Path| {
+        init::run_with(
+            dir,
+            &registry_arg(),
+            &source,
+            Path::new("src/components"),
+            &Options::default(),
+        )
+    };
+    at_components(dir.path()).unwrap();
+    source.set(&[("v-old", "0.3.0"), ("v-new", "0.3.0")]);
+    let report = at_components(dir.path()).unwrap();
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("--path src/components --registry-version v-new --force"),
+        "{:?}",
+        report.warnings
+    );
+}

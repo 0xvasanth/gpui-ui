@@ -33,12 +33,12 @@ pub fn sanitize_for_terminal(s: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// `s` as one shell word: unchanged when it only holds `[0-9A-Za-z._@+-]`,
+/// `s` as one shell word: unchanged when it only holds `[0-9A-Za-z._@+/:-]`,
 /// otherwise single-quoted (so `>=0.20, <0.23` is neither a redirect nor
 /// two arguments). Registry validation already keeps `'` out of crate deps;
 /// a stray one is still escaped.
-fn shell_word(s: &str) -> String {
-    let plain = |c: char| c.is_ascii_alphanumeric() || "._@+-".contains(c);
+pub fn shell_word(s: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "._@+/:-".contains(c);
     let s = sanitize_for_terminal(s);
     if !s.is_empty() && s.chars().all(plain) {
         return s.into_owned();

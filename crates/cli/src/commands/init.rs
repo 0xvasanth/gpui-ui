@@ -4,11 +4,13 @@ use anyhow::{Context, bail};
 
 use super::{Report, add, ensure_contained, normalize, relative};
 use crate::config::Config;
-use crate::consts::{CONFIG_FILE, TOOL_NAME};
+use crate::consts::{CONFIG_FILE, DEFAULT_PATH, DEFAULT_REGISTRY_URL, TOOL_NAME};
+use crate::output::shell_word;
 use crate::project::{GpuiDep, detect};
+use crate::schema::Releases;
 use crate::source::{Source, source_for};
 use crate::validate::is_ident;
-use crate::version::{Pick, pick_release};
+use crate::version::{Pick, is_acceptable, pick_release};
 
 /// The registry item `init` installs.
 const THEME: &str = "theme";
@@ -56,6 +58,11 @@ pub fn run_with(
     ensure_no_module_file(&project.root, &path)?;
     let mut warnings = Vec::new();
 
+    let config_file = project.root.join(CONFIG_FILE);
+    let existing = config_file
+        .exists()
+        .then(|| Config::load(&project.root).ok());
+
     let tag = match registry_version {
         // An explicit tag wins; just make sure it exists.
         Some(explicit) => {
@@ -64,7 +71,41 @@ pub fn run_with(
                 .with_context(|| format!("registry version `{explicit}` is not available"))?;
             explicit.to_string()
         }
-        None => pick_tag(source, &project.gpui, nearest, &mut warnings)?,
+        None => {
+            let releases = source.releases()?;
+            let picked = pick_tag(&releases, &project.gpui, nearest, &mut warnings)?;
+            let mut config = Config {
+                registry: registry.to_string(),
+                registry_version: picked.clone(),
+                path: path.clone(),
+                module: module.clone(),
+            };
+            match &existing {
+                // Same settings apart from the release: a newer release came
+                // out since the last run. Keep the stored one while it still
+                // suits the project; switching is an explicit choice.
+                Some(Some(current)) if !force && current.registry_version != picked => {
+                    config.registry_version = current.registry_version.clone();
+                    if config != *current {
+                        picked
+                    } else if is_acceptable(&releases, &project.gpui, &current.registry_version) {
+                        warnings.push(format!(
+                            "a newer release {picked} is available; run `{}` to switch",
+                            switch_command(&config, &picked)
+                        ));
+                        current.registry_version.clone()
+                    } else {
+                        bail!(
+                            "{} uses registry release {}, which is no longer published or no longer matches your gpui dependency; the matching release is {picked}. Run `{}` to switch",
+                            config_file.display(),
+                            current.registry_version,
+                            switch_command(&config, &picked)
+                        );
+                    }
+                }
+                _ => picked,
+            }
+        }
     };
 
     let config = Config {
@@ -73,10 +114,6 @@ pub fn run_with(
         path: path.clone(),
         module: module.clone(),
     };
-    let config_file = project.root.join(CONFIG_FILE);
-    let existing = config_file
-        .exists()
-        .then(|| Config::load(&project.root).ok());
     let mut config_report = Report::default();
     match existing {
         Some(Some(current)) if current == config => {
@@ -200,15 +237,27 @@ fn module_steps(module: &str) -> Vec<String> {
     ]
 }
 
+/// The `init` command that moves a project with `config` to release `tag`.
+/// Flags at their defaults are left out.
+fn switch_command(config: &Config, tag: &str) -> String {
+    let mut command = format!("{TOOL_NAME} init");
+    if config.registry != DEFAULT_REGISTRY_URL {
+        command += &format!(" --registry {}", shell_word(&config.registry));
+    }
+    if config.path != Path::new(DEFAULT_PATH) {
+        command += &format!(" --path {}", shell_word(&config.path.display().to_string()));
+    }
+    command + &format!(" --registry-version {} --force", shell_word(tag))
+}
+
 /// Picks the registry release matching the project's gpui dependency.
 fn pick_tag(
-    source: &dyn Source,
+    releases: &Releases,
     gpui: &GpuiDep,
     nearest: bool,
     warnings: &mut Vec<String>,
 ) -> anyhow::Result<String> {
-    let releases = source.releases()?;
-    Ok(match pick_release(&releases, gpui) {
+    Ok(match pick_release(releases, gpui) {
         Pick::Matched(release) => release.tag,
         Pick::Untested { release, warning } => {
             warnings.push(warning);
@@ -230,4 +279,30 @@ fn pick_tag(
             "no registry release matches your gpui dependency; no releases published. Pass --registry-version <tag> to choose one"
         ),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(registry: &str, path: &str) -> Config {
+        Config {
+            registry: registry.into(),
+            registry_version: "v1".into(),
+            path: path.into(),
+            module: "crate::x".into(),
+        }
+    }
+
+    #[test]
+    fn switch_command_leaves_out_default_flags() {
+        assert_eq!(
+            switch_command(&config(DEFAULT_REGISTRY_URL, DEFAULT_PATH), "v2"),
+            "ui init --registry-version v2 --force"
+        );
+        assert_eq!(
+            switch_command(&config("../my registry", "src/app/ui"), "v2"),
+            "ui init --registry '../my registry' --path src/app/ui --registry-version v2 --force"
+        );
+    }
 }
