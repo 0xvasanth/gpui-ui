@@ -75,6 +75,31 @@ pub fn is_source_path(s: &str) -> bool {
             .all(|c| matches!(c, Component::Normal(_)))
 }
 
+/// A registry release tag (a git ref): `/`-separated segments of
+/// `[A-Za-z0-9._-]`, none empty, `.` or `..`. It becomes a URL path
+/// segment, so it must not be able to leave `{base}/{tag}/` or carry a
+/// query or fragment.
+pub fn is_tag(s: &str) -> bool {
+    s.split('/').all(|segment| {
+        !segment.is_empty()
+            && segment != "."
+            && segment != ".."
+            && segment
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+    })
+}
+
+/// [`is_tag`], as an error naming the tag.
+pub fn check_tag(tag: &str) -> anyhow::Result<()> {
+    if !is_tag(tag) {
+        bail!(
+            "invalid registry version `{tag}`: a tag may only use letters, digits, `.`, `_`, `-` and `/`, with no empty, `.` or `..` segment"
+        );
+    }
+    Ok(())
+}
+
 /// Fails, naming the item, unless every item has a valid name, every file
 /// source is a plain relative path (see [`is_source_path`]), every file
 /// target is a distinct `<ident>.rs` (not `mod.rs`) directly in the ui dir,
@@ -168,6 +193,23 @@ mod tests {
             "a b",
         ] {
             assert!(!is_rust_path(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn tags() {
+        for ok in ["main", "v0.1.0", "v1_0-rc.1", "release/v1", "A.b-C_9"] {
+            check_tag(ok).unwrap_or_else(|e| panic!("{ok}: {e:#}"));
+        }
+        for bad in [
+            "", "/v1", "../other", "a/../b", "v1/..", "v1?raw=1", "v1#frag", "v%2e%2e", "a\\b",
+            "v 1", "v1;id", "a//b", "v1/",
+        ] {
+            let e = check_tag(bad).expect_err(&format!("{bad:?} should be rejected"));
+            assert!(
+                format!("{e:#}").contains("invalid registry version"),
+                "{bad:?}: {e:#}"
+            );
         }
     }
 

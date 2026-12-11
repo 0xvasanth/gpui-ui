@@ -4,6 +4,7 @@ use semver::{Comparator, Op, Version, VersionReq};
 
 use crate::project::GpuiDep;
 use crate::schema::{Release, Releases};
+use crate::validate::is_tag;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Pick {
@@ -12,8 +13,8 @@ pub enum Pick {
     NoMatch { nearest: Option<Release> },
 }
 
-/// A release whose `version` and `gpui` both parsed as semver. Others are
-/// skipped; [`invalid_releases`] reports them.
+/// A release with a valid tag whose `version` and `gpui` both parsed as
+/// semver. Others are skipped; [`invalid_releases`] reports them.
 struct Parsed<'a> {
     release: &'a Release,
     version: Version,
@@ -21,11 +22,19 @@ struct Parsed<'a> {
 }
 
 /// One message per release that [`pick_release`] has to ignore because its
-/// `version` or `gpui` is not a full semver version (`x.y.z`), naming the
-/// entry and the bad field.
+/// tag is unsafe to put in a URL (see [`is_tag`]) or its `version` or `gpui`
+/// is not a full semver version (`x.y.z`), naming the entry and the
+/// problem.
 pub fn invalid_releases(releases: &Releases) -> Vec<String> {
     let mut problems = Vec::new();
     for r in &releases.releases {
+        if !is_tag(&r.tag) {
+            problems.push(format!(
+                "ignoring release `{}` in releases.json: the tag may only use letters, digits, `.`, `_`, `-` and `/`, with no empty, `.` or `..` segment",
+                r.tag
+            ));
+            continue;
+        }
         for (field, value) in [("gpui", &r.gpui), ("version", &r.version)] {
             if Version::parse(value).is_err() {
                 problems.push(format!(
@@ -43,6 +52,7 @@ fn parse_all(releases: &Releases) -> Vec<Parsed<'_>> {
     releases
         .releases
         .iter()
+        .filter(|release| is_tag(&release.tag))
         .filter_map(|release| {
             Some(Parsed {
                 release,
@@ -443,6 +453,26 @@ mod tests {
             ]
         );
         assert!(invalid_releases(&rels(vec![rel("good", "0.1.0", "0.3.0")])).is_empty());
+    }
+
+    #[test]
+    fn releases_with_unsafe_tags_are_ignored() {
+        let r = rels(vec![
+            rel("../../other/main", "0.2.0", "0.3.0"),
+            rel("good", "0.1.0", "0.3.0"),
+        ]);
+        let invalid = invalid_releases(&r);
+        assert_eq!(invalid.len(), 1, "{invalid:?}");
+        assert!(
+            invalid[0].contains("../../other/main") && invalid[0].contains("tag"),
+            "{invalid:?}"
+        );
+        // The newer release would win, but its tag is unusable.
+        assert_eq!(
+            pick_release(&r, &req("^0.3"), None),
+            Pick::Matched(rel("good", "0.1.0", "0.3.0"))
+        );
+        assert!(!is_acceptable(&r, &req("^0.3"), None, "../../other/main"));
     }
 
     #[test]

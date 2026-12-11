@@ -6,6 +6,7 @@ use anyhow::{Context, Result};
 
 use crate::consts::{SUPPORTED_SCHEMA, TOOL_NAME};
 use crate::schema::{Registry, Release, Releases};
+use crate::validate::check_tag;
 
 /// Upper bound for one HTTP request, so an unreachable host can't hang the CLI.
 const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
@@ -44,6 +45,7 @@ impl HttpSource {
     }
 
     fn get(&self, tag: &str, path: &str) -> Result<String> {
+        check_tag(tag)?;
         let url = self.url(tag, path);
         let mut resp = self.agent.get(&url).call().map_err(|e| match e {
             ureq::Error::StatusCode(code) => anyhow::Error::new(HttpStatus {
@@ -345,6 +347,19 @@ mod tests {
 
         write(format!(r#"{{"schema": 1, {REGISTRY_ITEMS}}}"#));
         assert_eq!(src.registry("t").unwrap().schema, 1);
+    }
+
+    #[test]
+    fn http_source_refuses_unsafe_tags_without_a_request() {
+        // Port 1 refuses connections: an error naming the tag shows no
+        // request was attempted.
+        let source = HttpSource::new("http://127.0.0.1:1/x");
+        for tag in ["../../other/repo/main", "v1?x=1", "v1#x"] {
+            let err = format!("{:#}", source.registry(tag).unwrap_err());
+            assert!(err.contains("invalid registry version"), "{tag}: {err}");
+            let err = format!("{:#}", source.file(tag, "a.rs").unwrap_err());
+            assert!(err.contains("invalid registry version"), "{tag}: {err}");
+        }
     }
 
     #[test]

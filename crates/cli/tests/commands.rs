@@ -997,6 +997,43 @@ fn diff_against_with_local_registry_errors_without_comparing() {
 }
 
 #[test]
+fn diff_against_unsafe_tag_errors_without_fetching() {
+    let dir = init_project();
+    let config = Config::load(dir.path()).unwrap();
+    // Port 1 refuses connections: the tag error shows nothing was fetched.
+    let source = cli::source::HttpSource::new("http://127.0.0.1:1/x");
+    let err =
+        diff::run_with(dir.path(), &config, &source, None, Some("../../other/main")).unwrap_err();
+    assert!(
+        format!("{err:#}").contains("invalid registry version `../../other/main`"),
+        "{err:#}"
+    );
+}
+
+#[test]
+fn init_with_unsafe_registry_version_saves_nothing() {
+    let dir = project();
+    for tag in ["../other", "/v1", "v1?x", "v1#x", "v1%2f", "a\\b"] {
+        let err = init::run(
+            dir.path(),
+            &registry_arg(),
+            Path::new("src/ui"),
+            &Options {
+                registry_version: Some(tag),
+                ..Options::default()
+            },
+        )
+        .unwrap_err();
+        assert!(
+            format!("{err:#}").contains("invalid registry version"),
+            "{tag}: {err:#}"
+        );
+        assert!(!dir.path().join("ui.toml").exists(), "{tag}");
+        assert!(!dir.path().join("src").exists(), "{tag}");
+    }
+}
+
+#[test]
 fn diff_skips_not_installed_items() {
     // init installs theme only; button was never added.
     let dir = init_project();

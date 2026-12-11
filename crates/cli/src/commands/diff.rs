@@ -7,7 +7,7 @@ use super::{ensure_contained, fetch_rewritten, relative};
 use crate::config::Config;
 use crate::schema::RegistryItem;
 use crate::source::{Source, source_for};
-use crate::validate::validate_registry;
+use crate::validate::{check_tag, validate_registry};
 
 /// How one installed file differs from upstream.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,6 +42,9 @@ pub fn run_with(
     against: Option<&str>,
 ) -> anyhow::Result<Vec<FileDiff>> {
     ensure_contained(&config.path, "configured `path`")?;
+    if let Some(tag) = against {
+        check_tag(tag)?;
+    }
     if against.is_some() && !source.supports_tags() {
         bail!("--against needs a remote registry; a local registry has only its working tree");
     }

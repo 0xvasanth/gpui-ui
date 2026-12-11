@@ -11,7 +11,7 @@ use crate::output::shell_word;
 use crate::project::{Project, detect};
 use crate::schema::Releases;
 use crate::source::{Source, source_for};
-use crate::validate::is_ident;
+use crate::validate::{check_tag, is_ident};
 use crate::version::{Pick, invalid_releases, is_acceptable, pick_release};
 
 /// The registry item `init` installs.
@@ -102,6 +102,7 @@ pub fn run_with(
     let (tag, pinned) = match registry_version {
         // An explicit tag wins; just make sure it exists.
         Some(explicit) => {
+            check_tag(explicit)?;
             source
                 .registry(explicit)
                 .with_context(|| format!("registry version `{explicit}` is not available"))?;
