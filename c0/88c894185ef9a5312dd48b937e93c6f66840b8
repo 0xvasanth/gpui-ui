@@ -1,0 +1,24 @@
+crates/registry/src/components/alert.rs
+  s_2e8820f7676057::t_bd302d04663b9d 170-172
+  s_2e8820f7676057::t_062ff409a0e5aa 191-242
+crates/registry/src/components/typography.rs
+  s_2e8820f7676057::t_87e2d40f42ecb0 248-250
+  s_2e8820f7676057::t_c0fb1bf390ed6b 286-343
+  s_2e8820f7676057::t_088374c7a5e0c4 345-346
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c088c894185ef9a5312dd48b937e93c6f66840b8",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
