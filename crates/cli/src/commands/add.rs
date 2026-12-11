@@ -26,8 +26,9 @@ pub fn run(dir: &Path, items: &[String], overwrite: bool) -> anyhow::Result<Repo
 /// `overwrite` only applies to the items in `items`: files of dependencies
 /// pulled in along the way are never replaced once they exist.
 ///
-/// Every file is fetched and rewritten before anything touches the disk, so a
-/// failed fetch leaves the project untouched.
+/// Every file is fetched and rewritten, and the new `mod.rs` worked out,
+/// before anything touches the disk, so a failed fetch or an unreadable
+/// `mod.rs` leaves the project untouched.
 pub fn run_with(
     dir: &Path,
     config: &Config,
@@ -58,6 +59,43 @@ pub fn run_with(
         }
     }
 
+    // Work out mod.rs (once for everything) before writing, so an
+    // unreadable mod.rs leaves the project untouched too.
+    let modrs_path = ui_dir.join("mod.rs");
+    let existed = modrs_path.exists();
+    let original = if existed {
+        std::fs::read_to_string(&modrs_path)
+            .with_context(|| format!("reading {}", modrs_path.display()))?
+    } else {
+        modfile::generate()
+    };
+    let mut modrs_text = original.clone();
+    let mut manual = Vec::new();
+    for item in &resolved {
+        // A `pub mod` line per file, the init call once per item.
+        let modules = item
+            .files
+            .iter()
+            .map(|file| {
+                Path::new(&file.target)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .ok_or_else(|| anyhow!("invalid target `{}` in `{}`", file.target, item.name))
+            })
+            .collect::<anyhow::Result<Vec<&str>>>()?;
+        match modfile::insert_item(&modrs_text, &modules, item.init.as_deref()) {
+            Inserted::Updated {
+                text: updated,
+                manual: missing,
+            } => {
+                modrs_text = updated;
+                manual.extend(missing);
+            }
+            Inserted::Unchanged => {}
+            Inserted::NoMarkers { lines } => manual.extend(lines),
+        }
+    }
+
     let mut report = Report::default();
     for (path, text, named) in files {
         if path.exists() {
@@ -78,45 +116,10 @@ pub fn run_with(
         report.written.push(relative(dir, &path));
     }
 
-    // Update mod.rs once for everything.
-    let modrs_path = ui_dir.join("mod.rs");
-    let existed = modrs_path.exists();
-    let original = if existed {
-        std::fs::read_to_string(&modrs_path)
-            .with_context(|| format!("reading {}", modrs_path.display()))?
-    } else {
-        modfile::generate()
-    };
-    let mut text = original.clone();
-    let mut manual = Vec::new();
-    for item in &resolved {
-        // A `pub mod` line per file, the init call once per item.
-        let modules = item
-            .files
-            .iter()
-            .map(|file| {
-                Path::new(&file.target)
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .ok_or_else(|| anyhow!("invalid target `{}` in `{}`", file.target, item.name))
-            })
-            .collect::<anyhow::Result<Vec<&str>>>()?;
-        match modfile::insert_item(&text, &modules, item.init.as_deref()) {
-            Inserted::Updated {
-                text: updated,
-                manual: missing,
-            } => {
-                text = updated;
-                manual.extend(missing);
-            }
-            Inserted::Unchanged => {}
-            Inserted::NoMarkers { lines } => manual.extend(lines),
-        }
-    }
-    if !existed || text != original {
+    if !existed || modrs_text != original {
         std::fs::create_dir_all(&ui_dir)
             .with_context(|| format!("creating {}", ui_dir.display()))?;
-        std::fs::write(&modrs_path, &text)
+        std::fs::write(&modrs_path, &modrs_text)
             .with_context(|| format!("writing {}", modrs_path.display()))?;
         report.written.push(relative(dir, &modrs_path));
     }

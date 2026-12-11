@@ -560,6 +560,37 @@ fn add_without_mod_rs_generates_it() {
     assert!(modrs.contains("pub mod button;"));
 }
 
+#[test]
+fn add_with_non_utf8_mod_rs_writes_no_component_files() {
+    let dir = init_project();
+    let modrs = dir.path().join("src/ui/mod.rs");
+    fs::write(&modrs, b"pub mod theme;\n\xff\xfe\n").unwrap();
+
+    let err = add::run(dir.path(), &names(&["button"]), false).unwrap_err();
+    assert!(format!("{err:#}").contains("mod.rs"), "{err:#}");
+    assert!(!dir.path().join("src/ui/button.rs").exists());
+
+    // With --overwrite, an existing file is not replaced either.
+    let button = dir.path().join("src/ui/button.rs");
+    fs::write(&button, "// mine\n").unwrap();
+    add::run(dir.path(), &names(&["button"]), true).unwrap_err();
+    assert_eq!(fs::read_to_string(&button).unwrap(), "// mine\n");
+    assert_eq!(fs::read(&modrs).unwrap(), b"pub mod theme;\n\xff\xfe\n");
+}
+
+#[test]
+fn add_with_unreadable_mod_rs_writes_no_component_files() {
+    let dir = init_project();
+    let modrs = dir.path().join("src/ui/mod.rs");
+    // A directory where mod.rs should be: it exists but can't be read.
+    fs::remove_file(&modrs).unwrap();
+    fs::create_dir(&modrs).unwrap();
+
+    let err = add::run(dir.path(), &names(&["button"]), false).unwrap_err();
+    assert!(format!("{err:#}").contains("mod.rs"), "{err:#}");
+    assert!(!dir.path().join("src/ui/button.rs").exists());
+}
+
 /// Serves the real registry but fails on the `fail_on`-th file fetch.
 struct FailingSource {
     inner: DirSource,
