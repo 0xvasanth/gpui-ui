@@ -1,0 +1,174 @@
+//! Where registry data comes from: raw HTTP (users) or a local checkout (tests, e2e).
+
+use std::path::PathBuf;
+
+use anyhow::{Context, Result};
+
+use crate::schema::{Registry, Release, Releases};
+
+pub trait Source {
+    fn releases(&self) -> Result<Releases>;
+    fn registry(&self, tag: &str) -> Result<Registry>;
+    fn file(&self, tag: &str, path: &str) -> Result<String>;
+}
+
+/// Fetches from `{base}/{tag}/{path}` (e.g. raw GitHub URLs).
+pub struct HttpSource {
+    pub base: String,
+}
+
+impl HttpSource {
+    pub fn url(&self, tag: &str, path: &str) -> String {
+        format!("{}/{tag}/{path}", self.base.trim_end_matches('/'))
+    }
+
+    fn get(&self, tag: &str, path: &str) -> Result<String> {
+        let url = self.url(tag, path);
+        let mut resp = ureq::get(&url).call().map_err(|e| match e {
+            ureq::Error::StatusCode(code) => {
+                anyhow::anyhow!("GET {url} failed: HTTP status {code}")
+            }
+            other => anyhow::anyhow!("GET {url} failed: {other}"),
+        })?;
+        resp.body_mut()
+            .read_to_string()
+            .with_context(|| format!("reading response body from {url}"))
+    }
+}
+
+impl Source for HttpSource {
+    fn releases(&self) -> Result<Releases> {
+        let body = self.get("main", "releases.json")?;
+        serde_json_from(&body, &self.url("main", "releases.json"))
+    }
+
+    fn registry(&self, tag: &str) -> Result<Registry> {
+        let body = self.get(tag, "registry.json")?;
+        serde_json_from(&body, &self.url(tag, "registry.json"))
+    }
+
+    fn file(&self, tag: &str, path: &str) -> Result<String> {
+        self.get(tag, path)
+    }
+}
+
+/// Reads from a repo working tree; ignores `tag`.
+pub struct DirSource {
+    pub root: PathBuf,
+}
+
+impl DirSource {
+    fn read(&self, path: &str) -> Result<String> {
+        let full = self.root.join(path);
+        std::fs::read_to_string(&full).with_context(|| format!("reading {}", full.display()))
+    }
+}
+
+impl Source for DirSource {
+    fn releases(&self) -> Result<Releases> {
+        let reg = self.registry("local")?;
+        Ok(Releases {
+            schema: 1,
+            releases: vec![Release {
+                tag: "local".into(),
+                version: reg.version,
+                gpui: reg.gpui,
+            }],
+        })
+    }
+
+    fn registry(&self, _tag: &str) -> Result<Registry> {
+        let body = self.read("registry.json")?;
+        serde_json_from(&body, "registry.json")
+    }
+
+    fn file(&self, _tag: &str, path: &str) -> Result<String> {
+        self.read(path)
+    }
+}
+
+pub fn source_for(registry: &str) -> Box<dyn Source> {
+    if registry.starts_with("http://") || registry.starts_with("https://") {
+        Box::new(HttpSource {
+            base: registry.to_string(),
+        })
+    } else {
+        Box::new(DirSource {
+            root: PathBuf::from(registry),
+        })
+    }
+}
+
+fn serde_json_from<T: serde::de::DeserializeOwned>(body: &str, origin: &str) -> Result<T> {
+    serde_json::from_str(body).with_context(|| format!("parsing {origin}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn repo_root() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+    }
+
+    #[test]
+    fn dir_source_reads_repo() {
+        let src = DirSource { root: repo_root() };
+        let reg = src.registry("anything").unwrap();
+        assert!(reg.items.iter().any(|i| i.name == "button"));
+        let body = src
+            .file("anything", "crates/registry/src/components/button.rs")
+            .unwrap();
+        assert!(!body.is_empty());
+    }
+
+    #[test]
+    fn dir_source_releases_is_synthetic_local() {
+        let src = DirSource { root: repo_root() };
+        let reg = src.registry("x").unwrap();
+        let rels = src.releases().unwrap();
+        assert_eq!(rels.schema, 1);
+        assert_eq!(rels.releases.len(), 1);
+        assert_eq!(rels.releases[0].tag, "local");
+        assert_eq!(rels.releases[0].version, reg.version);
+        assert_eq!(rels.releases[0].gpui, reg.gpui);
+    }
+
+    #[test]
+    fn dir_source_missing_file_error_names_path() {
+        let src = DirSource { root: repo_root() };
+        let err = src.file("t", "no/such/file.rs").unwrap_err();
+        assert!(format!("{err:#}").contains("no/such/file.rs"), "{err:#}");
+    }
+
+    #[test]
+    fn http_url_building_with_and_without_trailing_slash() {
+        for base in ["https://example.com/o/r", "https://example.com/o/r/"] {
+            let s = HttpSource { base: base.into() };
+            assert_eq!(
+                s.url("main", "releases.json"),
+                "https://example.com/o/r/main/releases.json"
+            );
+            assert_eq!(
+                s.url("v0.1.0", "crates/a/b.rs"),
+                "https://example.com/o/r/v0.1.0/crates/a/b.rs"
+            );
+        }
+    }
+
+    #[test]
+    fn source_for_dispatches_on_scheme() {
+        // A path is a DirSource: reading the repo registry works.
+        let root = repo_root();
+        let s = source_for(root.to_str().unwrap());
+        assert!(s.registry("t").is_ok());
+        // An http URL is an HttpSource: its error mentions the URL (unroutable port 1).
+        let s = source_for("http://127.0.0.1:1/x");
+        let err = s.registry("t").unwrap_err();
+        assert!(
+            format!("{err:#}").contains("http://127.0.0.1:1/x/t/registry.json"),
+            "{err:#}"
+        );
+    }
+}
