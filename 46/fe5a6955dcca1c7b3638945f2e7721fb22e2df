@@ -1,0 +1,59 @@
+crates/registry/src/components/kbd.rs
+  s_2e8820f7676057::t_fc825691f808ec 295
+  s_2e8820f7676057::t_00bc22ad1d5f7f 223-231
+  s_2e8820f7676057::t_d06176b7b4676d 184-187,190-203,208-217,219-222,232-275,282-294,296-298
+  s_2e8820f7676057::t_829c94029703fc 1-109,116,118,122,128,147-183
+  s_2e8820f7676057::t_58e97e53154abf 110-115,117,119-121,123-127,129-146
+  s_2e8820f7676057::t_689a155c4ceecb 189,204-207,218,276-281
+  s_2e8820f7676057::t_4ebb67da9aa6f6 188
+crates/registry/src/components/icon.rs
+  s_2e8820f7676057::t_689a155c4ceecb 8,42-48,157-160,234-240,376-379
+  s_2e8820f7676057::t_f9f12936bf76f0 302-366,373-375,380-408
+  s_2e8820f7676057::t_aad1b02f623b26 1-7,9-41,49-156,161-233,241-301
+  s_2e8820f7676057::t_d265959d673a0d 367-372
+crates/gallery/src/layout.rs
+  s_2e8820f7676057::t_1eb577f522f216 1-38
+crates/gallery/src/pages/icon.rs
+  s_2e8820f7676057::t_91d17f8e676316 1-79
+crates/gallery/src/pages/label.rs
+  s_2e8820f7676057::t_330dcceaaf9056 1-81
+crates/gallery/src/pages/mod.rs
+  s_2e8820f7676057::t_e2de0785e1e7a4 6-8,17-19
+crates/registry/src/components/label.rs
+  s_2e8820f7676057::t_689a155c4ceecb 7
+  s_2e8820f7676057::t_17ac09bddaf101 108-216
+  s_2e8820f7676057::t_a8ac222032513d 1-6,8-107
+crates/gallery/src/pages/kbd.rs
+  s_2e8820f7676057::t_395f3b8e2f7373 1-18,26,29-55
+  s_2e8820f7676057::t_689a155c4ceecb 19-25,27-28
+crates/registry/src/components/mod.rs
+  s_2e8820f7676057::t_e2de0785e1e7a4 5-7
+crates/registry/items/icon.toml
+  s_2e8820f7676057::t_d43f45cab4f053 1-5
+crates/gallery/src/pages/button.rs
+  s_2e8820f7676057::t_38d6942e4517ab 1-3,9-16,33-34,64-70,72-73,76-96,98-110
+crates/registry/items/kbd.toml
+  s_2e8820f7676057::t_3d682dca40e6b6 1-5
+crates/registry/items/label.toml
+  s_2e8820f7676057::t_01ad189fda3e97 1-5
+registry.json
+  s_2e8820f7676057::t_e2de0785e1e7a4 37-77
+crates/gallery/src/lib.rs
+  s_2e8820f7676057::t_0c280e1e1a8bce 2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "46fe5a6955dcca1c7b3638945f2e7721fb22e2df",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
