@@ -154,6 +154,77 @@ fn modfile_both_markers_present_needs_no_manual_steps() {
     assert!(manual.is_empty(), "{manual:?}");
 }
 
+/// A generated mod.rs whose modules section holds `decl` and whose init
+/// section holds `call`.
+fn modrs_with(decl: &str, call: &str) -> String {
+    modfile::generate()
+        .replace("// ui:modules\n", &format!("// ui:modules\n{decl}\n"))
+        .replace("    // ui:init\n", &format!("    // ui:init\n    {call}\n"))
+}
+
+#[test]
+fn modfile_any_declaration_of_the_module_counts_as_present() {
+    for decl in [
+        "pub mod button;",
+        "pub(crate) mod button;",
+        "pub(super) mod button;",
+        "pub(in crate::app) mod button;",
+        "mod button;",
+        "#[cfg(x)] pub mod button;",
+        "#[cfg(x)] #[path = \"b.rs\"] mod button; // mine",
+        "pub  mod  button ;",
+        "pub mod button {",
+        "pub mod r#button;",
+    ] {
+        let user = modrs_with(decl, "");
+        assert_eq!(
+            modfile::insert(&user, "button", None),
+            Inserted::Unchanged,
+            "{decl}"
+        );
+    }
+}
+
+#[test]
+fn modfile_other_modules_do_not_count_as_present() {
+    for decl in [
+        "mod buttons;",
+        "pub mod button_group;",
+        "// pub mod button;",
+        "pub use button;",
+        "mod my_button;",
+    ] {
+        let user = modrs_with(decl, "");
+        let Inserted::Updated { text, .. } = modfile::insert(&user, "button", None) else {
+            panic!("{decl}: should insert");
+        };
+        assert!(text.contains("\npub mod button;\n"), "{decl}: {text}");
+    }
+}
+
+#[test]
+fn modfile_same_init_call_in_another_form_counts_as_present() {
+    for call in [
+        "button::init(cx);",
+        "button::init(cx)",
+        "button :: init( cx );",
+        "button::init(cx); // mine",
+    ] {
+        let user = modrs_with("pub mod button;", call);
+        assert_eq!(
+            modfile::insert(&user, "button", Some("button::init")),
+            Inserted::Unchanged,
+            "{call}"
+        );
+    }
+    // A different call is not the same one.
+    let user = modrs_with("pub mod button;", "other::button::init(cx);");
+    assert!(matches!(
+        modfile::insert(&user, "button", Some("button::init")),
+        Inserted::Updated { .. }
+    ));
+}
+
 #[test]
 fn modfile_generate_allows_dead_code_for_whole_module() {
     // Projects rarely use every variant/builder of a copied component; the ui

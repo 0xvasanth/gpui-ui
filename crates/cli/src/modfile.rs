@@ -46,19 +46,25 @@ pub enum Inserted {
 }
 
 /// Adds `pub mod <module>;` after the modules marker and, when `init` is
-/// given, `<init>(cx);` after the init marker. Lines already present (anywhere
-/// in the file, ignoring a trailing `//` comment) are not added again. Each
+/// given, `<init>(cx);` after the init marker. Nothing is added twice: any
+/// declaration of the module (whatever its visibility or attributes, see
+/// [`declares_module`]) or the same init call (see [`calls_init`]) anywhere
+/// in the file counts as present. Each
 /// line only needs its own marker: a line whose marker is missing is handed
 /// back, and the other is still inserted.
 pub fn insert(modrs: &str, module: &str, init: Option<&str>) -> Inserted {
-    let mut wanted = vec![(format!("pub mod {module};"), modules_marker())];
-    if let Some(init) = init {
+    let mut lines: Vec<String> = modrs.lines().map(str::to_string).collect();
+    let any_line = |matches: &dyn Fn(&str) -> bool| lines.iter().any(|l| matches(statement(l)));
+
+    let mut wanted = Vec::new();
+    if !any_line(&|stmt| declares_module(stmt, module)) {
+        wanted.push((format!("pub mod {module};"), modules_marker()));
+    }
+    if let Some(init) = init
+        && !any_line(&|stmt| calls_init(stmt, init))
+    {
         wanted.push((format!("{init}(cx);"), init_marker()));
     }
-
-    let mut lines: Vec<String> = modrs.lines().map(str::to_string).collect();
-    let present = |lines: &[String], line: &str| lines.iter().any(|l| statement(l) == line);
-    wanted.retain(|(line, _)| !present(&lines, line));
     if wanted.is_empty() {
         return Inserted::Unchanged;
     }
@@ -113,6 +119,71 @@ fn statement(line: &str) -> &str {
         None => line,
     };
     code.trim()
+}
+
+/// Whether `stmt` (one line's code) declares module `module`: optional
+/// `#[...]` attributes, optional visibility (`pub`, `pub(crate)`,
+/// `pub(in path)`, ...), then `mod <module>` followed by `;` or `{`.
+pub fn declares_module(stmt: &str, module: &str) -> bool {
+    let mut rest = stmt.trim_start();
+    while let Some(after_hash) = rest.strip_prefix('#') {
+        let Some(after) = skip_group(after_hash.trim_start(), '[', ']') else {
+            return false;
+        };
+        rest = after.trim_start();
+    }
+    if let Some(after_pub) = keyword(rest, "pub") {
+        rest = after_pub.trim_start();
+        if rest.starts_with('(') {
+            let Some(after) = skip_group(rest, '(', ')') else {
+                return false;
+            };
+            rest = after.trim_start();
+        }
+    }
+    let Some(after_mod) = keyword(rest, "mod") else {
+        return false;
+    };
+    let after_mod = after_mod.trim_start();
+    let name = after_mod.strip_prefix("r#").unwrap_or(after_mod);
+    let Some(after_name) = name.strip_prefix(module) else {
+        return false;
+    };
+    let after_name = after_name.trim_start();
+    after_name.starts_with(';') || after_name.starts_with('{')
+}
+
+/// `s` without its leading word `word`, if `s` starts with that whole word.
+fn keyword<'a>(s: &'a str, word: &str) -> Option<&'a str> {
+    let rest = s.strip_prefix(word)?;
+    (!rest.starts_with(|c: char| c.is_alphanumeric() || c == '_')).then_some(rest)
+}
+
+/// `s` after a balanced `open ... close` group at its start.
+fn skip_group(s: &str, open: char, close: char) -> Option<&str> {
+    if !s.starts_with(open) {
+        return None;
+    }
+    let mut depth = 0usize;
+    for (i, c) in s.char_indices() {
+        if c == open {
+            depth += 1;
+        } else if c == close {
+            depth -= 1;
+            if depth == 0 {
+                return Some(&s[i + 1..]);
+            }
+        }
+    }
+    None
+}
+
+/// Whether `stmt` (one line's code) is the call `<init>(cx)`, ignoring
+/// whitespace and an optional trailing `;`.
+pub fn calls_init(stmt: &str, init: &str) -> bool {
+    let compact: String = stmt.chars().filter(|c| !c.is_whitespace()).collect();
+    let call = compact.strip_suffix(';').unwrap_or(&compact);
+    call.strip_suffix("(cx)") == Some(init)
 }
 
 fn is_path(s: &str) -> bool {
