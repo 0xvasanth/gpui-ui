@@ -82,6 +82,14 @@ pub fn run_with(
         module: module.clone(),
         pinned: false,
     };
+    // A ui.toml with another registry, path or module is the problem to
+    // report, before anything about releases.
+    if let Some(current) = &existing
+        && !force
+        && !same_settings(current, &base)
+    {
+        bail!(different_settings(&config_file));
+    }
     let (tag, pinned) = match registry_version {
         // An explicit tag wins; just make sure it exists.
         Some(explicit) => {
@@ -146,10 +154,7 @@ pub fn run_with(
                 && !(same_settings(current, &config)
                     && current.registry_version == config.registry_version) =>
         {
-            bail!(
-                "{} already exists with different settings; re-run `{TOOL_NAME} init` with the same flags, edit it by hand, or pass --force to overwrite it",
-                config_file.display()
-            )
+            bail!(different_settings(&config_file))
         }
         _ => true,
     };
@@ -275,6 +280,13 @@ fn switch_command(config: &Config, tag: &str) -> String {
         command += &format!(" --path {}", shell_word(&config.path.display().to_string()));
     }
     command + &format!(" --registry-version {} --force", shell_word(tag))
+}
+
+fn different_settings(config_file: &Path) -> String {
+    format!(
+        "{} already exists with different settings; re-run `{TOOL_NAME} init` with the same flags, edit it by hand, or pass --force to overwrite it",
+        config_file.display()
+    )
 }
 
 /// Whether two configs agree on everything but the release and how it was

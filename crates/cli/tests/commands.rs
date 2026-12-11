@@ -1841,3 +1841,29 @@ fn plain_init_does_not_pin() {
     init_from(dir.path(), &source, &Options::default()).unwrap();
     assert!(!read(dir.path(), "ui.toml").contains("pinned"));
 }
+
+#[test]
+fn init_reports_conflicting_ui_toml_before_release_problems() {
+    let dir = project();
+    let source = ReleasesSource::new(&[("v-a", "0.3.0")]);
+    init_from(dir.path(), &source, &Options::default()).unwrap();
+    let config_before = read(dir.path(), "ui.toml");
+
+    // Different --path, and no release matches the gpui any more.
+    set_gpui(dir.path(), "0.9");
+    let err = init::run_with(
+        dir.path(),
+        &registry_arg(),
+        &source,
+        Path::new("src/components"),
+        &Options::default(),
+    )
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("already exists with different settings"),
+        "{msg}"
+    );
+    assert!(!msg.contains("no registry release matches"), "{msg}");
+    assert_eq!(read(dir.path(), "ui.toml"), config_before);
+}
