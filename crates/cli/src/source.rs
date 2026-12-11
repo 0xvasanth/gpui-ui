@@ -6,6 +6,9 @@ use anyhow::{Context, Result};
 
 use crate::schema::{Registry, Release, Releases};
 
+/// Upper bound for one HTTP request, so an unreachable host can't hang the CLI.
+const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 pub trait Source {
     fn releases(&self) -> Result<Releases>;
     fn registry(&self, tag: &str) -> Result<Registry>;
@@ -24,7 +27,11 @@ impl HttpSource {
 
     fn get(&self, tag: &str, path: &str) -> Result<String> {
         let url = self.url(tag, path);
-        let mut resp = ureq::get(&url).call().map_err(|e| match e {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(REQUEST_TIMEOUT))
+            .build()
+            .into();
+        let mut resp = agent.get(&url).call().map_err(|e| match e {
             ureq::Error::StatusCode(code) => {
                 anyhow::anyhow!("GET {url} failed: HTTP status {code}")
             }
@@ -170,5 +177,29 @@ mod tests {
             format!("{err:#}").contains("http://127.0.0.1:1/x/t/registry.json"),
             "{err:#}"
         );
+    }
+
+    #[test]
+    fn http_404_error_names_url_and_status() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = s.read(&mut buf);
+            s.write_all(
+                b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            )
+            .unwrap();
+        });
+        let base = format!("http://{addr}");
+        let err = HttpSource { base: base.clone() }
+            .registry("v9")
+            .unwrap_err();
+        server.join().unwrap();
+        let msg = format!("{err:#}");
+        assert!(msg.contains(&format!("{base}/v9/registry.json")), "{msg}");
+        assert!(msg.contains("404"), "{msg}");
     }
 }
