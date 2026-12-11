@@ -1,0 +1,67 @@
+crates/registry/items/typography.toml
+  s_2e8820f7676057::t_a078622930c12a 1-5
+crates/registry/src/components/skeleton.rs
+  s_2e8820f7676057::t_434682beb66eb7 1-81
+crates/registry/items/avatar.toml
+  s_2e8820f7676057::t_7ca15bf757885e 1-5
+crates/gallery/src/pages/avatar.rs
+  s_2e8820f7676057::t_b7dd8ce6becaab 1-22,27-34,40-67
+  s_2e8820f7676057::t_e5d1d80db5785c 23-26,35-39
+crates/gallery/src/pages/mod.rs
+  s_2e8820f7676057::t_b3fd58b7482070 7,29
+  s_2e8820f7676057::t_e5d1d80db5785c 15,17-19,37,39-41
+crates/registry/src/components/mod.rs
+  s_2e8820f7676057::t_b3fd58b7482070 5
+  s_2e8820f7676057::t_e5d1d80db5785c 14,16-18
+crates/registry/src/components/spinner.rs
+  s_2e8820f7676057::t_e5d1d80db5785c 34-38,93-106,108-111
+  s_2e8820f7676057::t_a9a50fd0fd2687 1-8,10-33,39-92,107,112-146
+  s_2e8820f7676057::t_fa36ce694ff1d7 9
+crates/registry/src/components/avatar.rs
+  s_2e8820f7676057::t_7b3be21fbb07c7 1-46,48-116,119,121-207,210-243,247-260,267-285
+  s_2e8820f7676057::t_e5d1d80db5785c 208-209,244-246
+  s_2e8820f7676057::t_ffbc948dbe1381 261
+  s_2e8820f7676057::t_816329c51e62b1 262-266
+  s_2e8820f7676057::t_902bb29f40e4a0 117-118,120
+  s_2e8820f7676057::t_2cf9384c55caf2 47
+crates/gallery/src/pages/typography.rs
+  s_2e8820f7676057::t_c7f185207daef0 1-49
+crates/registry/src/components/typography.rs
+  s_2e8820f7676057::t_2df9d65f0adb38 1-14,17-188,192-225,227-271
+  s_2e8820f7676057::t_cb8e16204ea573 189-191,226
+  s_2e8820f7676057::t_e5d1d80db5785c 15-16
+crates/registry/items/progress.toml
+  s_2e8820f7676057::t_6dca8a172944f7 1-5
+registry.json
+  s_2e8820f7676057::t_b3fd58b7482070 36-49
+  s_2e8820f7676057::t_e5d1d80db5785c 35,166-180,196-225,238-252
+crates/registry/items/spinner.toml
+  s_2e8820f7676057::t_9eb3986a533131 1-5
+crates/registry/items/skeleton.toml
+  s_2e8820f7676057::t_ce357dafadd0a6 1-5
+crates/gallery/src/pages/spinner.rs
+  s_2e8820f7676057::t_b93949066109db 1-53,59-72
+  s_2e8820f7676057::t_e5d1d80db5785c 54-58
+crates/gallery/src/pages/skeleton.rs
+  s_2e8820f7676057::t_cf3ab1fc5dc5ad 1-35
+crates/gallery/src/pages/progress.rs
+  s_2e8820f7676057::t_d131f54bae4478 1-55
+crates/registry/src/components/progress.rs
+  s_2e8820f7676057::t_6a50ba48fb735e 1-136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "03d51b07929dc14434ea73d51bdbd0a9032b1dd2",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
