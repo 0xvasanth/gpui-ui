@@ -1,0 +1,34 @@
+crates/registry/items/radio-group.toml
+  s_2e8820f7676057::t_837eb126aa05c9 1-6
+crates/registry/src/components/radio_group.rs
+  s_2e8820f7676057::t_84062352b948c8 209-210,245-248,271,420-421,423-429,441-444,476
+  s_2e8820f7676057::t_1af4c08594b29c 454-458
+  s_2e8820f7676057::t_db8c3dfbd5e246 1-208,211-244,249-270,272-419,422,430-440,445-453,459-475,477-482
+crates/gallery/src/pages/radio_group.rs
+  s_2e8820f7676057::t_5c4b38818ef029 2-25,27-69
+  s_2e8820f7676057::t_2dcd6a15f34b8a 1,26
+crates/gallery/src/pages/mod.rs
+  s_2e8820f7676057::t_2533ab9015dfa4 11,27
+crates/registry/src/components/mod.rs
+  s_2e8820f7676057::t_cb90ab1ec54588 10
+crates/registry/src/init.rs
+  s_2e8820f7676057::t_2fc70730495395 9
+registry.json
+  s_2e8820f7676057::t_0028330f571207 111-126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "241366ee5f87aa5eb62752e0eb64fce1c129f867",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
