@@ -1,0 +1,38 @@
+crates/registry/items/sidebar.toml
+  s_2e8820f7676057::t_7002aedde4ae08 1-6
+crates/gallery/src/pages/sidebar.rs
+  s_2e8820f7676057::t_a2491b951cf96a 25,336,381
+  s_2e8820f7676057::t_86a45690e40754 1-24,26-335,337-380
+  s_2e8820f7676057::t_777253a9f8a413 382-456
+crates/registry/src/components/sidebar.rs
+  s_2e8820f7676057::t_48aa7f792e0066 615-616,631-635
+  s_2e8820f7676057::t_86be9d1932b15a 1574-1584,1615,1620,1629-1635,1687-1688,1690-1692,1694-1696
+  s_2e8820f7676057::t_9fe010ad97ca8e 1-29,35-51,60-61,63-421,425-449,453-479,486-571,579-614,617-630,636-893,899-1109,1111-1443,1448-1472,1476,1478-1491,1495-1573,1585-1614,1621-1628,1636-1640,1642-1644,1646-1648,1650-1686,1689,1693,1722-1723
+  s_2e8820f7676057::t_4cd3656712e9e8 1110,1697-1701,1703-1706,1711-1713
+  s_2e8820f7676057::t_e5ad096daea2ae 52-59,62,1641,1645,1649
+  s_2e8820f7676057::t_12095b49d711ad 30-34,422-424,450-452,480-485,572-578,894-898,1444-1447,1473-1475,1477,1492-1494,1616-1619,1702,1707-1710,1714-1721
+crates/gallery/src/pages/mod.rs
+  s_2e8820f7676057::t_b4ea95ac0a82b8 14,32
+crates/registry/src/components/mod.rs
+  s_2e8820f7676057::t_04a8541aaa3ce0 13
+crates/registry/src/init.rs
+  s_2e8820f7676057::t_c1e7d2ccfb5100 11
+registry.json
+  s_2e8820f7676057::t_b264223e7a6b74 160-176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bf0863363302e9c6a4b80870f5370f1b21cab9ae",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
