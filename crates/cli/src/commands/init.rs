@@ -103,7 +103,14 @@ pub fn run_with(
             source
                 .registry(explicit)
                 .with_context(|| format!("registry version `{explicit}` is not available"))?;
-            (explicit.to_string(), true)
+            // Pinned only when chosen against the matching rule: a tag that
+            // doesn't match the gpui dependency, or that releases.json
+            // doesn't list (or can't be read). A matching tag stays under the
+            // compatibility check on later re-runs.
+            let matches = source
+                .releases()
+                .is_ok_and(|releases| is_acceptable(&releases, &project.gpui, explicit));
+            (explicit.to_string(), !matches)
         }
         None => {
             let releases = source.releases()?;
@@ -302,8 +309,8 @@ fn same_settings(a: &Config, b: &Config) -> bool {
     a.registry == b.registry && a.path == b.path && a.module == b.module
 }
 
-/// Keeps `current`'s pinned release (chosen with `--registry-version` or
-/// `--nearest`) on a re-run without `--registry-version`, as long as
+/// Keeps `current`'s pinned release (one that didn't match the gpui
+/// dependency when chosen with `--registry-version` or `--nearest`) on a re-run without `--registry-version`, as long as
 /// releases.json still lists it. It is not checked against the gpui
 /// dependency again; the warning says so when it doesn't match, or names
 /// the release that now does.

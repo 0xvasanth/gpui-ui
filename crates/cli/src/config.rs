@@ -14,9 +14,11 @@ pub struct Config {
     /// Directory (relative to the project root) holding installed components.
     pub path: PathBuf,
     pub module: String,
-    /// Whether `registry_version` was chosen by hand (`--registry-version`
-    /// or `--nearest`) rather than matched to the gpui dependency. A pinned
-    /// release is kept on re-runs without a gpui compatibility check.
+    /// Whether `registry_version` was chosen by hand against the matching
+    /// rule: `--nearest`, or a `--registry-version` that doesn't match the
+    /// gpui dependency or isn't listed in releases.json. A pinned release is
+    /// kept on re-runs without a gpui compatibility check; an explicitly
+    /// chosen release that matches is stored unpinned.
     /// Configs written before this field existed count as unpinned.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,

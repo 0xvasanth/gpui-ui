@@ -733,16 +733,14 @@ fn init_twice_with_different_flags() {
     assert!(dir.path().join("src/ui/theme.rs").is_file());
 }
 
-/// Real registry; records `releases()` calls and knows only the tag "local".
+/// Real registry under the tag "local" only; `releases()` always fails.
 struct TagCheckingSource {
     inner: DirSource,
-    releases_called: Cell<bool>,
 }
 
 impl Source for TagCheckingSource {
     fn releases(&self) -> Result<Releases> {
-        self.releases_called.set(true);
-        self.inner.releases()
+        Err(anyhow!("releases.json unreachable"))
     }
     fn registry(&self, tag: &str) -> Result<Registry> {
         if tag != "local" {
@@ -756,10 +754,9 @@ impl Source for TagCheckingSource {
 }
 
 #[test]
-fn init_with_registry_version_skips_releases_and_validates_tag() {
+fn init_with_registry_version_needs_no_releases_and_validates_tag() {
     let source = TagCheckingSource {
         inner: DirSource { root: repo_root() },
-        releases_called: Cell::new(false),
     };
     let dir = project();
     let err = init::run_with(
@@ -789,8 +786,9 @@ fn init_with_registry_version_skips_releases_and_validates_tag() {
         },
     )
     .unwrap();
-    assert!(!source.releases_called.get());
     assert!(dir.path().join("src/ui/theme.rs").is_file());
+    // Not listed in (an unreachable) releases.json: chosen by hand, pinned.
+    assert!(Config::load(dir.path()).unwrap().pinned);
 }
 
 /// Real registry with `button`'s file target replaced.
@@ -1595,6 +1593,21 @@ fn init_rerun_keeps_stored_release_when_a_newer_one_appears() {
     )
     .unwrap();
     assert_eq!(Config::load(dir.path()).unwrap().registry_version, "v-new");
+    // v-new matches gpui, so following the advice doesn't pin it...
+    let config = read(dir.path(), "ui.toml");
+    assert!(!config.contains("pinned"), "{config}");
+
+    // ...and it stays under the compatibility check: once gpui moves past
+    // it, a plain re-run refuses instead of keeping it.
+    set_gpui(dir.path(), "0.4");
+    source.set(&[("v-old", "0.3.0"), ("v-new", "0.3.0"), ("v-next", "0.4.0")]);
+    let err = init_from(dir.path(), &source, &Options::default()).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("v-new") && msg.contains("no longer matches") && msg.contains("v-next"),
+        "{msg}"
+    );
+    assert_eq!(read(dir.path(), "ui.toml"), config);
 }
 
 #[test]
