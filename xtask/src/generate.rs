@@ -7,15 +7,10 @@ use cli::schema::{CrateDep, ItemFile, ItemKind, Registry, RegistryItem};
 use cli::validate::validate_registry;
 use serde::Deserialize;
 
+/// One registry item, as written in `crates/registry/items/<name>.toml`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
-    item: Vec<ManifestItem>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ManifestItem {
     name: String,
     kind: ItemKind,
     files: Vec<ItemFile>,
@@ -26,48 +21,66 @@ struct ManifestItem {
     init: Option<String>,
 }
 
-const REGISTRY_DIR: &str = "crates/registry";
+pub const REGISTRY_DIR: &str = "crates/registry";
+/// Per-item manifests, relative to the repo root.
+pub const ITEMS_DIR: &str = "crates/registry/items";
 
+/// Reads every `items/*.toml` manifest (sorted by file name) and builds the
+/// registry index, checking it the way the CLI will. Problems with one item
+/// name its manifest file.
 pub fn generate(repo_root: &Path) -> Result<Registry> {
-    let manifest_path = repo_root.join(REGISTRY_DIR).join("registry.toml");
-    let text = std::fs::read_to_string(&manifest_path)
-        .with_context(|| format!("reading {}", manifest_path.display()))?;
-    let manifest: Manifest =
-        toml::from_str(&text).with_context(|| format!("parsing {}", manifest_path.display()))?;
+    let manifests = read_manifests(repo_root)?;
 
-    let names: BTreeSet<&str> = manifest.item.iter().map(|i| i.name.as_str()).collect();
-    if names.len() != manifest.item.len() {
-        bail!("duplicate item names in registry.toml");
-    }
+    let names: BTreeSet<&str> = manifests.iter().map(|(_, m)| m.name.as_str()).collect();
 
     let mut items = Vec::new();
     let mut bodies = Vec::new();
-    for item in &manifest.item {
-        for dep in &item.registry_deps {
-            if !names.contains(dep.as_str()) {
-                bail!("item `{}` depends on unknown item `{dep}`", item.name);
+    for (manifest, item) in &manifests {
+        let check = || -> Result<()> {
+            for dep in &item.registry_deps {
+                if !names.contains(dep.as_str()) {
+                    bail!("item `{}` depends on unknown item `{dep}`", item.name);
+                }
             }
-        }
+            Ok(())
+        };
+        check().with_context(|| manifest.clone())?;
         let mut files = Vec::new();
         for f in &item.files {
             let source = format!("{REGISTRY_DIR}/{}", f.source);
+            check_layout(&item.name, &f.source, &f.target).with_context(|| manifest.clone())?;
             let path = repo_root.join(&source);
-            let body = std::fs::read_to_string(&path)
-                .with_context(|| format!("item `{}`: missing source file {source}", item.name))?;
+            let body = std::fs::read_to_string(&path).with_context(|| {
+                format!(
+                    "{manifest}: item `{}`: missing source file {source}",
+                    item.name
+                )
+            })?;
             bodies.push((item.name.clone(), source.clone(), body));
             files.push(ItemFile {
                 source,
                 target: f.target.clone(),
             });
         }
-        items.push(RegistryItem {
+        let registry_item = RegistryItem {
             name: item.name.clone(),
             kind: item.kind,
             files,
             registry_deps: item.registry_deps.clone(),
             crate_deps: item.crate_deps.clone(),
             init: item.init.clone(),
-        });
+        };
+        // The CLI's per-item checks, run on this item alone so the error
+        // can name its manifest.
+        let alone = Registry {
+            schema: 1,
+            version: String::new(),
+            gpui: String::new(),
+            items: vec![registry_item.clone()],
+        };
+        validate_registry(&alone).with_context(|| manifest.clone())?;
+        check_init(&registry_item).with_context(|| manifest.clone())?;
+        items.push(registry_item);
     }
     check_cycles(&items)?;
     check_paths(&items, &bodies)?;
@@ -78,9 +91,90 @@ pub fn generate(repo_root: &Path) -> Result<Registry> {
         gpui: gpui_version(repo_root)?,
         items,
     };
-    // The same checks the CLI runs before installing anything.
-    validate_registry(&registry).context("invalid registry.toml")?;
+    // The same checks the CLI runs before installing anything; this pass
+    // catches what spans items, such as two items with one target.
+    validate_registry(&registry).with_context(|| format!("invalid registry in {ITEMS_DIR}/"))?;
     Ok(registry)
+}
+
+/// `(repo-relative manifest path, manifest)` for every `items/*.toml`,
+/// sorted by file name. Each manifest's `name` must match its file name.
+fn read_manifests(repo_root: &Path) -> Result<Vec<(String, Manifest)>> {
+    let dir = repo_root.join(ITEMS_DIR);
+    let entries = std::fs::read_dir(&dir).with_context(|| format!("reading {}", dir.display()))?;
+    let mut paths = Vec::new();
+    for entry in entries {
+        let path = entry
+            .with_context(|| format!("reading {}", dir.display()))?
+            .path();
+        if path.extension().is_some_and(|e| e == "toml") {
+            paths.push(path);
+        }
+    }
+    paths.sort();
+
+    let mut manifests = Vec::new();
+    for path in paths {
+        let file_name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let rel = format!("{ITEMS_DIR}/{file_name}");
+        let text = std::fs::read_to_string(&path).with_context(|| format!("reading {rel}"))?;
+        let manifest: Manifest = toml::from_str(&text).with_context(|| format!("parsing {rel}"))?;
+        let stem = file_name.strip_suffix(".toml").unwrap();
+        if manifest.name != stem {
+            bail!(
+                "{rel}: item name `{}` must match the manifest file name; rename the file to `{}.toml` or the item to `{stem}`",
+                manifest.name,
+                manifest.name
+            );
+        }
+        manifests.push((rel, manifest));
+    }
+    if manifests.is_empty() {
+        bail!("no item manifests found in {ITEMS_DIR}/");
+    }
+    Ok(manifests)
+}
+
+/// Sources live where their in-repo module path matches what the CLI
+/// rewrites: `src/theme.rs` (`crate::theme`) or `src/components/<m>.rs`
+/// (`crate::components::<m>`), copied to `<m>.rs`.
+fn check_layout(item: &str, source: &str, target: &str) -> Result<()> {
+    if source == "src/theme.rs" && target == "theme.rs" {
+        return Ok(());
+    }
+    let module = source
+        .strip_prefix("src/components/")
+        .and_then(|rest| rest.strip_suffix(".rs"))
+        .filter(|m| !m.contains('/'));
+    match module {
+        Some(module) if format!("{module}.rs") == target => Ok(()),
+        Some(module) => bail!(
+            "item `{item}`: source `{source}` is copied to `{target}`; the target must be `{module}.rs` so `crate::components::{module}` paths still resolve"
+        ),
+        None => bail!(
+            "item `{item}`: source `{source}` must be `src/theme.rs` or `src/components/<module>.rs`"
+        ),
+    }
+}
+
+/// An item's `init` must live in one of the item's own files: the first
+/// path segment names the module (`dialog::init` is in `dialog.rs`).
+fn check_init(item: &RegistryItem) -> Result<()> {
+    let Some(init) = &item.init else {
+        return Ok(());
+    };
+    let module = init.split("::").next().unwrap_or_default();
+    let own = item
+        .files
+        .iter()
+        .any(|f| f.target.strip_suffix(".rs") == Some(module));
+    if !own {
+        bail!(
+            "item `{}`: init `{init}` must be a function in the item's own files (module `{module}` is not one of them)",
+            item.name
+        );
+    }
+    Ok(())
 }
 
 /// Checks the `crate::` and `super::` paths of every registry source
@@ -286,6 +380,21 @@ crate_deps = []
         fs::write(p, body).unwrap();
     }
 
+    /// Writes each `[[item]]` table of `manifests` to
+    /// `items/<name>.toml` (without the `[[item]]` header), so fixtures
+    /// can list several items in one string.
+    fn write_items(root: &Path, manifests: &str) {
+        fs::create_dir_all(root.join(ITEMS_DIR)).unwrap();
+        for table in manifests.split("[[item]]").skip(1) {
+            let name = table
+                .lines()
+                .find_map(|l| l.strip_prefix("name = \""))
+                .and_then(|l| l.strip_suffix('"'))
+                .expect("fixture item has a name");
+            write(root, &format!("{ITEMS_DIR}/{name}.toml"), table);
+        }
+    }
+
     fn repo(manifest: &str, sources: &[(&str, &str)]) -> TempDir {
         repo_with_gpui("\"0.3.0\"", manifest, sources)
     }
@@ -306,7 +415,7 @@ crate_deps = []
             "crates/registry/Cargo.toml",
             "[package]\nname = \"registry\"\nversion.workspace = true\n",
         );
-        write(r, "crates/registry/registry.toml", manifest);
+        write_items(r, manifest);
         for (p, body) in sources {
             write(r, &format!("crates/registry/{p}"), body);
         }
@@ -334,24 +443,120 @@ crate_deps = []
     fn generates_items_and_gpui_version() {
         let dir = default_repo();
         let reg = generate(dir.path()).unwrap();
-        assert_eq!(reg.items.len(), 2);
         assert_eq!(reg.gpui, "0.3.0");
         assert_eq!(reg.version, "0.2.0");
-        assert_eq!(reg.items[1].registry_deps, vec!["theme"]);
-        assert_eq!(reg.items[0].init.as_deref(), Some("theme::init"));
-        assert_eq!(reg.items[1].init, None);
+        // Sorted by manifest file name, not by order of writing.
+        let names: Vec<&str> = reg.items.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["button", "theme"]);
+        assert_eq!(reg.items[0].registry_deps, vec!["theme"]);
+        assert_eq!(reg.items[1].init.as_deref(), Some("theme::init"));
+        assert_eq!(reg.items[0].init, None);
         assert_eq!(
-            reg.items[1].files[0].source,
+            reg.items[0].files[0].source,
             "crates/registry/src/components/button.rs"
         );
-        assert_eq!(reg.items[1].files[0].target, "button.rs");
+        assert_eq!(reg.items[0].files[0].target, "button.rs");
     }
 
     #[test]
     fn missing_source_file_is_error() {
         let dir = repo(MANIFEST, &[("src/theme.rs", "")]);
         let e = err(generate(dir.path()));
-        assert!(e.contains("src/components/button.rs"), "{e}");
+        assert!(
+            e.contains("src/components/button.rs") && e.contains("items/button.toml"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn manifest_name_must_match_file_name() {
+        let dir = default_repo();
+        fs::rename(
+            dir.path().join(ITEMS_DIR).join("button.toml"),
+            dir.path().join(ITEMS_DIR).join("btn.toml"),
+        )
+        .unwrap();
+        let e = err(generate(dir.path()));
+        assert!(
+            e.contains("crates/registry/items/btn.toml") && e.contains("`button`"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn manifest_parse_error_names_the_file() {
+        let dir = default_repo();
+        write(
+            dir.path(),
+            &format!("{ITEMS_DIR}/button.toml"),
+            "name = \"button\"\nkind = \"component\"\nfiles = []\ncolour = \"red\"\n",
+        );
+        let e = err(generate(dir.path()));
+        assert!(
+            e.contains("crates/registry/items/button.toml") && e.contains("colour"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn non_toml_files_in_items_are_ignored() {
+        let dir = default_repo();
+        write(dir.path(), &format!("{ITEMS_DIR}/README.md"), "notes\n");
+        assert_eq!(generate(dir.path()).unwrap().items.len(), 2);
+    }
+
+    #[test]
+    fn missing_or_empty_items_dir_is_error() {
+        let dir = default_repo();
+        let items = dir.path().join(ITEMS_DIR);
+        for f in fs::read_dir(&items).unwrap() {
+            fs::remove_file(f.unwrap().path()).unwrap();
+        }
+        let e = err(generate(dir.path()));
+        assert!(e.contains("no item manifests"), "{e}");
+        fs::remove_dir(&items).unwrap();
+        let e = err(generate(dir.path()));
+        assert!(e.contains("crates/registry/items"), "{e}");
+    }
+
+    #[test]
+    fn source_must_be_theme_or_a_component_module() {
+        for (source, target) in [
+            ("src/button.rs", "button.rs"),
+            ("src/components/ui/button.rs", "button.rs"),
+            ("src/components/button.rs", "btn.rs"),
+        ] {
+            let m = MANIFEST.replace(
+                "{ source = \"src/components/button.rs\", target = \"button.rs\" }",
+                &format!("{{ source = \"{source}\", target = \"{target}\" }}"),
+            );
+            let dir = repo(
+                &m,
+                &[
+                    ("src/theme.rs", ""),
+                    (source, ""),
+                    ("src/components/button.rs", ""),
+                ],
+            );
+            let e = err(generate(dir.path()));
+            assert!(
+                e.contains("items/button.toml") && e.contains(source),
+                "{source} -> {target}: {e}"
+            );
+        }
+    }
+
+    #[test]
+    fn init_must_be_in_the_items_own_file() {
+        let m = MANIFEST.replace(
+            "registry_deps = [\"theme\"]\ncrate_deps = []\n",
+            "registry_deps = [\"theme\"]\ncrate_deps = []\ninit = \"theme::init\"\n",
+        );
+        let e = generate_with(&m);
+        assert!(
+            e.contains("items/button.toml") && e.contains("theme::init"),
+            "{e}"
+        );
     }
 
     #[test]
@@ -362,7 +567,7 @@ crate_deps = []
             &[("src/theme.rs", ""), ("src/components/button.rs", "")],
         );
         let e = err(generate(dir.path()));
-        assert!(e.contains("button") && e.contains("nope"), "{e}");
+        assert!(e.contains("items/button.toml") && e.contains("nope"), "{e}");
     }
 
     #[test]
@@ -371,18 +576,21 @@ crate_deps = []
 [[item]]
 name = "a"
 kind = "util"
-files = [{ source = "src/a.rs", target = "a.rs" }]
+files = [{ source = "src/components/a.rs", target = "a.rs" }]
 registry_deps = ["b"]
 crate_deps = []
 
 [[item]]
 name = "b"
 kind = "util"
-files = [{ source = "src/b.rs", target = "b.rs" }]
+files = [{ source = "src/components/b.rs", target = "b.rs" }]
 registry_deps = ["a"]
 crate_deps = []
 "#;
-        let dir = repo(m, &[("src/a.rs", ""), ("src/b.rs", "")]);
+        let dir = repo(
+            m,
+            &[("src/components/a.rs", ""), ("src/components/b.rs", "")],
+        );
         let e = err(generate(dir.path()));
         assert!(e.contains("cycle"), "{e}");
     }

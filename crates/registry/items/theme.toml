@@ -1,0 +1,6 @@
+name = "theme"
+kind = "theme"
+files = [{ source = "src/theme.rs", target = "theme.rs" }]
+registry_deps = []
+crate_deps = []
+init = "theme::init"

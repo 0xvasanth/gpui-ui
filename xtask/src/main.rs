@@ -1,3 +1,4 @@
+mod codegen;
 mod generate;
 
 use std::path::{Path, PathBuf};
@@ -37,8 +38,11 @@ const USAGE: &str = "\
 usage: cargo xtask <command>
 
 commands:
-  registry [--check]  Regenerate registry.json from crates/registry
-                      (--check: fail if it is out of date instead).
+  registry [--check]  Regenerate the files built from crates/registry/items:
+                      registry.json, crates/registry/src/components/mod.rs,
+                      crates/registry/src/init.rs and
+                      crates/gallery/src/pages/mod.rs
+                      (--check: fail if any is out of date instead).
   release-check       Fail, listing every reason, unless a release can be
                       published: DEFAULT_REGISTRY_URL must not be the
                       OWNER/REPO placeholder and releases.json must list at
@@ -80,20 +84,21 @@ fn release_check(root: &Path) -> Result<()> {
 }
 
 fn registry(root: &Path, check: bool) -> Result<()> {
-    let registry = generate::generate(root)?;
-    let mut json = serde_json::to_string_pretty(&registry)?;
-    json.push('\n');
-    let path = root.join("registry.json");
+    let files = codegen::generated_files(root)?;
     if check {
-        let on_disk = std::fs::read_to_string(&path)
-            .with_context(|| format!("reading {}", path.display()))?;
-        if on_disk != json {
-            bail!("registry.json is out of date; run `cargo xtask registry`");
+        let stale = codegen::stale(root, &files);
+        if !stale.is_empty() {
+            bail!(
+                "out of date (run `cargo xtask registry`):\n  {}",
+                stale.join("\n  ")
+            );
         }
-        println!("registry.json is up to date");
+        println!("{} generated files are up to date", files.len());
     } else {
-        std::fs::write(&path, json).with_context(|| format!("writing {}", path.display()))?;
-        println!("wrote {}", path.display());
+        codegen::write_all(root, &files)?;
+        for (path, _) in &files {
+            println!("wrote {path}");
+        }
     }
     Ok(())
 }

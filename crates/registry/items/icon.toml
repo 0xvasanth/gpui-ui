@@ -1,0 +1,5 @@
+name = "icon"
+kind = "util"
+files = [{ source = "src/components/icon.rs", target = "icon.rs" }]
+registry_deps = []
+crate_deps = []

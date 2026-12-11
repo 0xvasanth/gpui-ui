@@ -1,8 +1,10 @@
 use gpui::{
-    App, ClickEvent, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, px, transparent_black,
+    App, ClickEvent, ElementId, FocusHandle, Hsla, InteractiveElement, IntoElement, ParentElement,
+    RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    transparent_black,
 };
 
+use crate::components::focus_ring::FocusRing;
 use crate::theme::{ActiveTheme, Theme};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -88,6 +90,7 @@ pub struct Button {
     size: ButtonSize,
     disabled: bool,
     on_click: Option<ClickHandler>,
+    focus_handle: Option<FocusHandle>,
 }
 
 impl Button {
@@ -99,7 +102,20 @@ impl Button {
             size: ButtonSize::Default,
             disabled: false,
             on_click: None,
+            focus_handle: None,
         }
+    }
+
+    /// Uses `handle` as the button's focus handle, so the caller can focus
+    /// it from code (`handle.focus(window, cx)`) or place it in a roving
+    /// focus group. The handle is used as given: create it with
+    /// `cx.focus_handle().tab_stop(true)` to keep the button in Tab order.
+    ///
+    /// Without one, the button keeps its own handle (a tab stop) for as long
+    /// as it is rendered with the same id.
+    pub fn track_focus(mut self, handle: &FocusHandle) -> Self {
+        self.focus_handle = Some(handle.clone());
+        self
     }
 
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
@@ -137,7 +153,19 @@ fn underlines_on_hover(variant: ButtonVariant, disabled: bool) -> bool {
 }
 
 impl RenderOnce for Button {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // A disabled button takes no focus, so Tab skips it and Enter/Space
+        // can't reach it.
+        let focus_handle = (!self.disabled).then(|| match self.focus_handle {
+            Some(handle) => handle,
+            None => window
+                .use_keyed_state(self.id.clone(), cx, |_, cx| {
+                    cx.focus_handle().tab_stop(true)
+                })
+                .read(cx)
+                .clone(),
+        });
+
         let theme = cx.theme();
         let colors = self.variant.colors(theme);
         let radius = theme.radius;
@@ -167,19 +195,26 @@ impl RenderOnce for Button {
             None => base,
         };
 
-        let button = if self.disabled {
-            base.opacity(0.5).cursor_not_allowed()
-        } else {
-            let hover_bg = colors.hover_bg;
-            let underline = underlines_on_hover(self.variant, self.disabled);
-            let mut button = base.cursor_pointer().hover(move |s| {
-                let s = s.bg(hover_bg);
-                if underline { s.underline() } else { s }
-            });
-            if let Some(handler) = self.on_click {
-                button = button.on_click(handler);
+        let button = match focus_handle {
+            None => base.opacity(0.5).cursor_not_allowed(),
+            Some(focus_handle) => {
+                let hover_bg = colors.hover_bg;
+                let underline = underlines_on_hover(self.variant, self.disabled);
+                // GPUI turns Enter/Space released on a focused element into
+                // a keyboard `ClickEvent`, so `on_click` covers both.
+                let mut button = base
+                    .track_focus(&focus_handle)
+                    .focus_ring(theme)
+                    .cursor_pointer()
+                    .hover(move |s| {
+                        let s = s.bg(hover_bg);
+                        if underline { s.underline() } else { s }
+                    });
+                if let Some(handler) = self.on_click {
+                    button = button.on_click(handler);
+                }
+                button
             }
-            button
         };
 
         button.children(self.label)
@@ -189,7 +224,10 @@ impl RenderOnce for Button {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{AppContext, Context, Modifiers, Render, TestAppContext, VisualTestContext, point};
+    use gpui::{
+        AppContext, Context, FocusHandle, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, Render,
+        TestAppContext, VisualTestContext, point,
+    };
     use std::{cell::Cell, rc::Rc};
 
     #[test]
@@ -233,47 +271,157 @@ mod tests {
     struct TestView {
         clicks: Rc<Cell<u32>>,
         disabled: bool,
+        /// Passed to `Button::track_focus` when set.
+        focus: Option<FocusHandle>,
     }
 
     impl Render for TestView {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             let clicks = self.clicks.clone();
-            div().size(px(200.)).child(
-                Button::new("btn")
-                    .label("Click")
-                    .disabled(self.disabled)
-                    .on_click(move |_, _, _| clicks.set(clicks.get() + 1)),
-            )
+            let mut button = Button::new("btn")
+                .label("Click")
+                .disabled(self.disabled)
+                .on_click(move |_, _, _| clicks.set(clicks.get() + 1));
+            if let Some(focus) = &self.focus {
+                button = button.track_focus(focus);
+            }
+            div().size(px(200.)).child(button)
         }
     }
 
-    async fn click_button(cx: &mut TestAppContext, disabled: bool) -> u32 {
-        cx.update(crate::theme::init);
-        let clicks = Rc::new(Cell::new(0));
-        let view_clicks = clicks.clone();
-        let window = cx
-            .update(|cx| {
-                cx.open_window(Default::default(), move |_, cx| {
-                    cx.new(|_| TestView {
-                        clicks: view_clicks,
-                        disabled,
+    struct Harness {
+        cx: VisualTestContext,
+        clicks: Rc<Cell<u32>>,
+    }
+
+    impl Harness {
+        async fn open(
+            cx: &mut TestAppContext,
+            disabled: bool,
+            focus: impl FnOnce(&mut App) -> Option<FocusHandle>,
+        ) -> Self {
+            cx.update(crate::theme::init);
+            let focus = cx.update(focus);
+            let clicks = Rc::new(Cell::new(0));
+            let view_clicks = clicks.clone();
+            let window = cx
+                .update(|cx| {
+                    cx.open_window(Default::default(), move |_, cx| {
+                        cx.new(|_| TestView {
+                            clicks: view_clicks,
+                            disabled,
+                            focus,
+                        })
                     })
                 })
-            })
-            .await
-            .unwrap();
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
-        cx.simulate_click(point(px(10.), px(10.)), Modifiers::none());
-        clicks.get()
+                .await
+                .unwrap();
+            let cx = VisualTestContext::from_window(window.into(), cx);
+            Self { cx, clicks }
+        }
+
+        /// A full key press: down, then up (GPUI clicks on the release).
+        fn press(&mut self, key: &'static str) {
+            let keystroke = Keystroke::parse(key).unwrap();
+            self.cx.simulate_event(KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            });
+            self.cx.simulate_event(KeyUpEvent { keystroke });
+        }
+
+        /// What Tab does in an app: move focus to the next tab stop.
+        fn tab(&mut self) {
+            self.cx.update(|window, cx| window.focus_next(cx));
+            self.cx.run_until_parked();
+        }
+
+        fn focused(&mut self) -> Option<FocusHandle> {
+            self.cx.update(|window, cx| window.focused(cx))
+        }
     }
 
     #[gpui::test]
     async fn click_calls_handler(cx: &mut TestAppContext) {
-        assert_eq!(click_button(cx, false).await, 1);
+        let mut h = Harness::open(cx, false, |_| None).await;
+        h.cx.simulate_click(point(px(10.), px(10.)), Modifiers::none());
+        assert_eq!(h.clicks.get(), 1);
     }
 
     #[gpui::test]
     async fn disabled_button_ignores_click(cx: &mut TestAppContext) {
-        assert_eq!(click_button(cx, true).await, 0);
+        let mut h = Harness::open(cx, true, |_| None).await;
+        h.cx.simulate_click(point(px(10.), px(10.)), Modifiers::none());
+        assert_eq!(h.clicks.get(), 0);
+    }
+
+    #[gpui::test]
+    async fn tab_reaches_button_and_enter_and_space_click(cx: &mut TestAppContext) {
+        let mut h = Harness::open(cx, false, |_| None).await;
+        assert!(h.focused().is_none());
+        // Keys do nothing while the button isn't focused.
+        h.press("enter");
+        assert_eq!(h.clicks.get(), 0);
+
+        h.tab();
+        assert!(h.focused().is_some(), "the button is a tab stop");
+        h.press("enter");
+        assert_eq!(h.clicks.get(), 1);
+        h.press("space");
+        assert_eq!(h.clicks.get(), 2);
+        // Other keys don't activate it.
+        h.press("a");
+        h.press("escape");
+        assert_eq!(h.clicks.get(), 2);
+    }
+
+    #[gpui::test]
+    async fn button_uses_a_focus_handle_given_to_it(cx: &mut TestAppContext) {
+        let mut handle = None;
+        let mut h = Harness::open(cx, false, |cx| {
+            handle = Some(cx.focus_handle().tab_stop(true));
+            handle.clone()
+        })
+        .await;
+        let handle = handle.unwrap();
+        h.tab();
+        assert_eq!(h.focused().as_ref(), Some(&handle));
+
+        // Focusing it from code works too, e.g. to autofocus a dialog's
+        // primary action.
+        h.cx.update(|window, cx| {
+            window.blur(cx);
+            handle.focus(window, cx);
+        });
+        h.cx.run_until_parked();
+        h.press("space");
+        assert_eq!(h.clicks.get(), 1);
+    }
+
+    #[gpui::test]
+    async fn disabled_button_is_skipped_by_tab_and_ignores_keys(cx: &mut TestAppContext) {
+        let mut h = Harness::open(cx, true, |_| None).await;
+        h.tab();
+        assert!(h.focused().is_none(), "a disabled button is not a tab stop");
+        h.press("enter");
+        h.press("space");
+        assert_eq!(h.clicks.get(), 0);
+    }
+
+    #[gpui::test]
+    async fn disabled_button_ignores_keys_even_if_its_handle_is_focused(cx: &mut TestAppContext) {
+        let mut handle = None;
+        let mut h = Harness::open(cx, true, |cx| {
+            handle = Some(cx.focus_handle().tab_stop(true));
+            handle.clone()
+        })
+        .await;
+        let handle = handle.unwrap();
+        h.cx.update(|window, cx| handle.focus(window, cx));
+        h.cx.run_until_parked();
+        h.press("enter");
+        h.press("space");
+        assert_eq!(h.clicks.get(), 0);
     }
 }
