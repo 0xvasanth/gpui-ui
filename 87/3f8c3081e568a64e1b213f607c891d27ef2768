@@ -1,0 +1,24 @@
+xtask/src/generate.rs
+  s_2e8820f7676057::t_cf5fcc14fd6f2e 245-246,248-257
+  s_2e8820f7676057::t_980a3c44b2a089 290-294,300-302,620-644
+xtask/Cargo.toml
+  s_2e8820f7676057::t_cf5fcc14fd6f2e 11
+Cargo.lock
+  s_2e8820f7676057::t_17e4bf77b48417 6445
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "873f8c3081e568a64e1b213f607c891d27ef2768",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
