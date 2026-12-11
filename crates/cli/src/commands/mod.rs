@@ -1,6 +1,7 @@
 //! The CLI's subcommands. Each returns a [`Report`] for `main` to print.
 
 pub mod add;
+pub mod diff;
 pub mod init;
 pub mod list;
 

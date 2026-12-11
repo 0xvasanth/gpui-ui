@@ -658,3 +658,140 @@ fn init_rejects_path_outside_project() {
     assert!(format!("{err:#}").contains("../outside"), "{err:#}");
     assert!(!dir.path().join("ui.toml").exists());
 }
+
+// ---- diff ----
+
+use cli::commands::diff;
+
+fn dir_listing(root: &Path) -> Vec<(PathBuf, std::time::SystemTime, u64)> {
+    fn walk(dir: &Path, out: &mut Vec<(PathBuf, std::time::SystemTime, u64)>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let meta = fs::metadata(&path).unwrap();
+            if meta.is_dir() {
+                walk(&path, out);
+            } else {
+                out.push((path, meta.modified().unwrap(), meta.len()));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, &mut out);
+    out.sort();
+    out
+}
+
+#[test]
+fn diff_untouched_file_is_empty() {
+    let dir = init_project();
+    add::run(dir.path(), &names(&["button"]), false).unwrap();
+    let diffs = diff::run(dir.path(), Some("button"), None).unwrap();
+    assert_eq!(diffs.len(), 1);
+    assert_eq!(diffs[0].path, PathBuf::from("src/ui/button.rs"));
+    assert!(diffs[0].unified.is_empty(), "{}", diffs[0].unified);
+}
+
+#[test]
+fn diff_shows_user_edit() {
+    let dir = init_project();
+    add::run(dir.path(), &names(&["button"]), false).unwrap();
+    let original = read(dir.path(), "src/ui/button.rs");
+    let line = original
+        .lines()
+        .find(|l| l.contains("use crate::ui::theme::"))
+        .unwrap()
+        .to_string();
+    let edited = original.replacen(&line, "// my edit", 1);
+    fs::write(dir.path().join("src/ui/button.rs"), edited).unwrap();
+
+    let diffs = diff::run(dir.path(), Some("button"), None).unwrap();
+    let u = &diffs[0].unified;
+    assert!(u.contains("--- a/src/ui/button.rs"), "{u}");
+    assert!(u.contains("+++ b/src/ui/button.rs"), "{u}");
+    assert!(u.contains(&format!("-{line}")), "{u}");
+    assert!(u.contains("+// my edit"), "{u}");
+}
+
+#[test]
+fn diff_skips_not_installed_items() {
+    // init installs theme only; button was never added.
+    let dir = init_project();
+    let diffs = diff::run(dir.path(), None, None).unwrap();
+    assert_eq!(
+        diffs.iter().map(|d| d.item.as_str()).collect::<Vec<_>>(),
+        vec!["theme"]
+    );
+    assert!(diffs[0].unified.is_empty());
+    // A known but not installed item yields nothing, and no error.
+    assert!(
+        diff::run(dir.path(), Some("button"), None)
+            .unwrap()
+            .is_empty()
+    );
+    // Once installed it shows up.
+    add::run(dir.path(), &names(&["button"]), false).unwrap();
+    let diffs = diff::run(dir.path(), None, None).unwrap();
+    assert!(diffs.iter().any(|d| d.item == "button"));
+}
+
+#[test]
+fn diff_unknown_item_errors() {
+    let dir = init_project();
+    let err = diff::run(dir.path(), Some("nope"), None).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("unknown item") && msg.contains("nope"),
+        "{msg}"
+    );
+    assert!(msg.contains("button"), "lists available items: {msg}");
+}
+
+#[test]
+fn diff_without_config_errors() {
+    let dir = project();
+    assert!(diff::run(dir.path(), None, None).is_err());
+}
+
+#[test]
+fn diff_writes_nothing() {
+    let dir = init_project();
+    add::run(dir.path(), &names(&["button"]), false).unwrap();
+    let p = dir.path().join("src/ui/button.rs");
+    fs::write(
+        &p,
+        format!("{}// edit\n", read(dir.path(), "src/ui/button.rs")),
+    )
+    .unwrap();
+    let before = dir_listing(dir.path());
+    let diffs = diff::run(dir.path(), None, None).unwrap();
+    assert!(diffs.iter().any(|d| !d.unified.is_empty()));
+    assert_eq!(dir_listing(dir.path()), before);
+}
+
+#[test]
+fn diff_rejects_config_path_outside_project() {
+    let parent = tempfile::tempdir().unwrap();
+    let dir = parent.path().join("app");
+    fs::create_dir(&dir).unwrap();
+    let source = DirSource { root: repo_root() };
+    let err = diff::run_with(&dir, &local_config("../outside"), &source, None, None).unwrap_err();
+    assert!(format!("{err:#}").contains("../outside"), "{err:#}");
+}
+
+#[test]
+fn diff_rejects_escaping_target_before_reading() {
+    let dir = project();
+    let source = EvilTargetSource {
+        inner: DirSource { root: repo_root() },
+        target: RefCell::new("../evil.rs".to_string()),
+    };
+    let err = diff::run_with(
+        dir.path(),
+        &local_config("src/ui"),
+        &source,
+        Some("button"),
+        None,
+    )
+    .unwrap_err();
+    assert!(format!("{err:#}").contains("../evil.rs"), "{err:#}");
+}

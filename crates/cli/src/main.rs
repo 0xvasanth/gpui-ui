@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use cli::commands::diff::FileDiff;
 use cli::commands::{self, Report};
 use cli::consts::{CONFIG_FILE, DEFAULT_REGISTRY_URL, TOOL_NAME};
 
@@ -43,6 +44,14 @@ enum Command {
         /// Replace files that already exist.
         #[arg(long)]
         overwrite: bool,
+    },
+    /// Show how your copies differ from upstream.
+    Diff {
+        /// Component to diff (default: every installed component).
+        item: Option<String>,
+        /// Compare against this registry release instead of the configured one.
+        #[arg(long)]
+        against: Option<String>,
     },
     /// List the components available in the registry.
     List,
@@ -93,6 +102,10 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             };
             print_report(&commands::add::run(&dir, &items, overwrite)?);
         }
+        Command::Diff { item, against } => {
+            let diffs = commands::diff::run(&dir, item.as_deref(), against.as_deref())?;
+            print_diffs(&diffs);
+        }
         Command::List => {
             for (name, kind) in commands::list::run(&dir)? {
                 println!("{name:<20} {}", format!("{kind:?}").to_lowercase());
@@ -100,6 +113,31 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+fn print_diffs(diffs: &[FileDiff]) {
+    if diffs.is_empty() {
+        println!("nothing installed");
+        return;
+    }
+    let mut seen: Vec<&str> = Vec::new();
+    for d in diffs {
+        if !seen.contains(&d.item.as_str()) {
+            seen.push(&d.item);
+        }
+    }
+    for item in seen {
+        let changed: Vec<&FileDiff> = diffs
+            .iter()
+            .filter(|d| d.item == item && !d.unified.is_empty())
+            .collect();
+        if changed.is_empty() {
+            println!("{item}: up to date");
+        }
+        for d in changed {
+            print!("{}", d.unified);
+        }
+    }
 }
 
 fn print_report(report: &Report) {
