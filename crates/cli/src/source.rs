@@ -20,23 +20,31 @@ pub trait Source {
     fn file(&self, tag: &str, path: &str) -> Result<String>;
 }
 
-/// Fetches from `{base}/{tag}/{path}` (e.g. raw GitHub URLs).
+/// Fetches from `{base}/{tag}/{path}` (e.g. raw GitHub URLs). One agent
+/// serves every request, so connections are reused across files.
 pub struct HttpSource {
     pub base: String,
+    agent: ureq::Agent,
 }
 
 impl HttpSource {
+    pub fn new(base: &str) -> Self {
+        HttpSource {
+            base: base.to_string(),
+            agent: ureq::Agent::config_builder()
+                .timeout_global(Some(REQUEST_TIMEOUT))
+                .build()
+                .into(),
+        }
+    }
+
     pub fn url(&self, tag: &str, path: &str) -> String {
         format!("{}/{tag}/{path}", self.base.trim_end_matches('/'))
     }
 
     fn get(&self, tag: &str, path: &str) -> Result<String> {
         let url = self.url(tag, path);
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(REQUEST_TIMEOUT))
-            .build()
-            .into();
-        let mut resp = agent.get(&url).call().map_err(|e| match e {
+        let mut resp = self.agent.get(&url).call().map_err(|e| match e {
             ureq::Error::StatusCode(code) => anyhow::Error::new(HttpStatus {
                 url: url.clone(),
                 code,
@@ -131,9 +139,7 @@ impl Source for DirSource {
 
 pub fn source_for(registry: &str) -> Box<dyn Source> {
     if registry.starts_with("http://") || registry.starts_with("https://") {
-        Box::new(HttpSource {
-            base: registry.to_string(),
-        })
+        Box::new(HttpSource::new(registry))
     } else {
         Box::new(DirSource {
             root: PathBuf::from(registry),
@@ -187,7 +193,7 @@ mod tests {
     #[test]
     fn http_url_building_with_and_without_trailing_slash() {
         for base in ["https://example.com/o/r", "https://example.com/o/r/"] {
-            let s = HttpSource { base: base.into() };
+            let s = HttpSource::new(base);
             assert_eq!(
                 s.url("main", "releases.json"),
                 "https://example.com/o/r/main/releases.json"
@@ -231,10 +237,51 @@ mod tests {
         (format!("http://{addr}"), server)
     }
 
+    /// Accepts a single connection and answers `n` keep-alive requests on
+    /// it; any further connection is refused. Returns the base URL.
+    fn single_connection_server(n: usize) -> (String, std::thread::JoinHandle<usize>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            drop(listener);
+            let mut served = 0;
+            let mut pending = Vec::new();
+            let mut buf = [0u8; 1024];
+            while served < n {
+                while !pending.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match s.read(&mut buf) {
+                        Ok(0) | Err(_) => return served,
+                        Ok(k) => pending.extend_from_slice(&buf[..k]),
+                    }
+                }
+                let end = pending.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+                pending.drain(..end);
+                s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                    .unwrap();
+                served += 1;
+            }
+            served
+        });
+        (format!("http://{addr}"), server)
+    }
+
+    #[test]
+    fn requests_reuse_one_connection() {
+        let (base, server) = single_connection_server(3);
+        let source = HttpSource::new(&base);
+        for path in ["a.rs", "b.rs", "c.rs"] {
+            assert_eq!(source.file("v1", path).unwrap(), "ok", "{path}");
+        }
+        drop(source);
+        assert_eq!(server.join().unwrap(), 3);
+    }
+
     #[test]
     fn missing_releases_json_on_main_explains_what_to_do() {
         let (base, server) = one_shot_server("HTTP/1.1 404 Not Found");
-        let err = HttpSource { base: base.clone() }.releases().unwrap_err();
+        let err = HttpSource::new(&base).releases().unwrap_err();
         server.join().unwrap();
         assert_eq!(
             format!("{err:#}"),
@@ -247,7 +294,7 @@ mod tests {
     #[test]
     fn other_releases_errors_keep_url_and_status() {
         let (base, server) = one_shot_server("HTTP/1.1 500 Internal Server Error");
-        let err = HttpSource { base: base.clone() }.releases().unwrap_err();
+        let err = HttpSource::new(&base).releases().unwrap_err();
         server.join().unwrap();
         let msg = format!("{err:#}");
         assert!(
@@ -271,9 +318,7 @@ mod tests {
             .unwrap();
         });
         let base = format!("http://{addr}");
-        let err = HttpSource { base: base.clone() }
-            .registry("v9")
-            .unwrap_err();
+        let err = HttpSource::new(&base).registry("v9").unwrap_err();
         server.join().unwrap();
         let msg = format!("{err:#}");
         assert!(msg.contains(&format!("{base}/v9/registry.json")), "{msg}");
