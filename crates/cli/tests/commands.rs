@@ -1608,3 +1608,78 @@ fn init_in_member_with_workspace_renamed_gpui_asks_for_alias() {
         report.manual_steps
     );
 }
+
+#[test]
+fn init_failed_theme_fetch_leaves_no_partial_setup() {
+    let dir = project();
+    let source = FailingSource {
+        inner: DirSource { root: repo_root() },
+        fail_on: 1,
+        fetched: Cell::new(0),
+    };
+    let err = init::run_with(
+        dir.path(),
+        &registry_arg(),
+        &source,
+        Path::new("src/ui"),
+        &Options::default(),
+    )
+    .unwrap_err();
+    assert!(
+        format!("{err:#}").contains("simulated network failure"),
+        "{err:#}"
+    );
+    assert!(!dir.path().join("ui.toml").exists(), "ui.toml written");
+    assert!(!dir.path().join("src/ui").exists(), "src/ui written");
+
+    // Nothing is left behind that would block a retry.
+    init::run(
+        dir.path(),
+        &registry_arg(),
+        Path::new("src/ui"),
+        &Options::default(),
+    )
+    .unwrap();
+    assert!(dir.path().join("ui.toml").is_file());
+}
+
+#[test]
+fn init_with_malformed_ui_toml_reports_parse_error() {
+    let dir = project();
+    let config_file = dir.path().join("ui.toml");
+    fs::write(&config_file, "registry = \"x\"\nthis is = = not toml\n").unwrap();
+
+    let err = init::run(
+        dir.path(),
+        &registry_arg(),
+        Path::new("src/ui"),
+        &Options::default(),
+    )
+    .unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains(&config_file.display().to_string()), "{msg}");
+    assert!(msg.contains("TOML parse error"), "{msg}");
+    assert!(!msg.contains("different settings"), "{msg}");
+    assert!(msg.contains("or pass --force to replace it"), "{msg}");
+    assert_eq!(
+        fs::read_to_string(&config_file).unwrap(),
+        "registry = \"x\"\nthis is = = not toml\n"
+    );
+    assert!(!dir.path().join("src").exists());
+
+    // --force replaces it.
+    init::run(
+        dir.path(),
+        &registry_arg(),
+        Path::new("src/ui"),
+        &Options {
+            force: true,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        Config::load(dir.path()).unwrap().path,
+        PathBuf::from("src/ui")
+    );
+}

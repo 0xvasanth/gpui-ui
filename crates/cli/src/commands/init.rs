@@ -59,9 +59,21 @@ pub fn run_with(
     let mut warnings = Vec::new();
 
     let config_file = project.root.join(CONFIG_FILE);
-    let existing = config_file
-        .exists()
-        .then(|| Config::load(&project.root).ok());
+    // `Some(config)` when ui.toml exists and parses. An unreadable or
+    // malformed one is reported as such, not as "different settings";
+    // --force replaces it.
+    let existing = if config_file.exists() {
+        match Config::load(&project.root) {
+            Ok(current) => Some(current),
+            Err(_) if force => None,
+            Err(e) => bail!(
+                "{e:#}\n{} exists but could not be read; fix it, or pass --force to replace it",
+                config_file.display()
+            ),
+        }
+    } else {
+        None
+    };
 
     let tag = match registry_version {
         // An explicit tag wins; just make sure it exists.
@@ -84,7 +96,7 @@ pub fn run_with(
                 // Same settings apart from the release: a newer release came
                 // out since the last run. Keep the stored one while it still
                 // suits the project; switching is an explicit choice.
-                Some(Some(current)) if !force && current.registry_version != picked => {
+                Some(current) if !force && current.registry_version != picked => {
                     config.registry_version = current.registry_version.clone();
                     if config != *current {
                         picked
@@ -114,33 +126,29 @@ pub fn run_with(
         path: path.clone(),
         module: module.clone(),
     };
-    let mut config_report = Report::default();
-    match existing {
-        Some(Some(current)) if current == config => {
-            config_report
-                .skipped
-                .push(relative(&project.root, &config_file));
-        }
+    let save_config = match &existing {
+        Some(current) if *current == config => false,
         Some(_) if !force => bail!(
             "{} already exists with different settings; re-run `{TOOL_NAME} init` with the same flags, edit it by hand, or pass --force to overwrite it",
             config_file.display()
         ),
-        _ => {
-            config.save(&project.root)?;
-            config_report
-                .written
-                .push(relative(&project.root, &config_file));
-        }
-    }
+        _ => true,
+    };
 
+    // `add` fetches and rewrites everything before writing anything, so a
+    // failed fetch leaves the project untouched; ui.toml is saved only once
+    // the theme is in place.
     let mut report = add::run_with(&project.root, &config, source, &[THEME.to_string()], false)?;
+    let config_rel = relative(&project.root, &config_file);
+    if save_config {
+        config.save(&project.root)?;
+        report.written.insert(0, config_rel);
+    } else {
+        report.skipped.insert(0, config_rel);
+    }
     // Re-running `init` never replaces the theme, and `init` has no
     // --overwrite flag; `add` is the way to do it.
     report.replace_with = Some(format!("{TOOL_NAME} add {THEME} --overwrite"));
-    config_report.written.append(&mut report.written);
-    config_report.skipped.append(&mut report.skipped);
-    report.written = config_report.written;
-    report.skipped = config_report.skipped;
     warnings.append(&mut report.warnings);
     report.warnings = warnings;
 
