@@ -114,6 +114,22 @@ fn modfile_without_markers_returns_lines() {
     ));
 }
 
+#[test]
+fn modfile_generate_allows_dead_code_for_whole_module() {
+    // Projects rarely use every variant/builder of a copied component; the ui
+    // module must not flood a fresh project with dead-code warnings.
+    let generated = modfile::generate();
+    assert!(
+        generated.starts_with("#![allow(dead_code)]\n"),
+        "{generated}"
+    );
+    // Still a valid target for inserts, and the attribute stays first.
+    let Inserted::Updated(out) = modfile::insert(&generated, "theme", Some("theme::init")) else {
+        panic!("should update");
+    };
+    assert!(out.starts_with("#![allow(dead_code)]\n"), "{out}");
+}
+
 // ---- init ----
 
 #[test]
