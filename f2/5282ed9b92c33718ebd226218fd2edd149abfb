@@ -1,0 +1,25 @@
+crates/registry/src/components/popover.rs
+  s_2e8820f7676057::t_15c43ee063f05b 158
+  s_2e8820f7676057::t_5c0d677d679de7 335-338
+  s_2e8820f7676057::t_7ba59ee28104bc 253,328,343,354,380
+  s_2e8820f7676057::t_8dbfefe71527f8 159
+crates/registry/src/components/dropdown_menu.rs
+  s_2e8820f7676057::t_8dbfefe71527f8 147
+  s_2e8820f7676057::t_fe1bd40183d5f6 146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f25282ed9b92c33718ebd226218fd2edd149abfb",
+  "prompts": {},
+  "sessions": {
+    "s_2e8820f7676057": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ba910e7-d632-40b3-907d-2ba7aad669e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "vasanth <itsparser@gmail.com>"
+    }
+  }
+}
